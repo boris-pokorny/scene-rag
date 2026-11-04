@@ -18,27 +18,39 @@ MongoDB server, retrieval's vectors live in Qdrant, and evaluation stores runs a
 files.
 
 ```mermaid
-flowchart LR
-    media[/Media files/] --> ingestion
+flowchart TB
+    media[/Media files/]
+    clients([Clients])
 
     subgraph extraction
-        ingestion --> segmentation --> enrichment
-        enrichment --> sceneapi[scene-api]
+        direction LR
+        ingestion --> segmentation --> enrichment --> sceneapi[scene-api]
     end
 
     subgraph retrieval
-        chunking --> embedding
-        embedding --> queryapi[query-api]
+        direction LR
+        chunking --> embedding --> queryapi[query-api]
     end
 
     subgraph evaluation
+        direction LR
         run --> compare
     end
 
-    sceneapi -->|HTTP| chunking
-    sceneapi -->|scene records, keyframes| queryapi
-    queryapi -->|HTTP| run
-    queryapi -->|HTTP, MCP| clients([Clients])
+    media --> extraction
+    extraction -->|"scene records and keyframes over HTTP"| retrieval
+    retrieval -->|"search and answers over HTTP"| evaluation
+    retrieval -->|"search and answers over HTTP, MCP"| clients
+
+    classDef step fill:#eef2ff,stroke:#4f46e5,color:#1e1b4b
+    classDef api fill:#4f46e5,stroke:#312e81,color:#ffffff
+    classDef external fill:#f1f5f9,stroke:#64748b,color:#0f172a
+    class ingestion,segmentation,enrichment,chunking,embedding,run,compare step
+    class sceneapi,queryapi api
+    class media,clients external
+    style extraction fill:#f8fafc,stroke:#94a3b8,color:#0f172a
+    style retrieval fill:#f8fafc,stroke:#94a3b8,color:#0f172a
+    style evaluation fill:#f8fafc,stroke:#94a3b8,color:#0f172a
 ```
 
 | Service | Component | What it does |
