@@ -56,7 +56,7 @@ The `evaluation` service in `../compose.yaml` sits under the `evaluation` profil
 ```sh
 cd ..
 docker compose up -d
-docker compose run --rm evaluation run --dataset /data/example/1.0.0.jsonl
+docker compose run --rm evaluation run --dataset /datasets/example/1.0.0.jsonl
 docker compose run --rm evaluation compare --candidate run-<id> --baseline run-<id>
 ```
 
