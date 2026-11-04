@@ -103,8 +103,8 @@ docker compose run --rm evaluation compare --candidate run-<id> --baseline run-<
 
 There is no authentication yet. query-api trusts the `X-Scene-Rag-Entitlements` header, so
 Compose publishes it on loopback only; put a gateway that asserts the header in front of it before
-exposing it. Compose publishes scene-api on all host interfaces, and it does not filter by
-entitlement, so keep that port firewalled on a shared network.
+exposing it. scene-api does not filter by entitlement, so Compose publishes it on loopback only
+too; do not expose it directly.
 
 See each service's README for setup, configuration and what is deferred.
 

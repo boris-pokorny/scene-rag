@@ -71,8 +71,9 @@ All variables are prefixed `SCENE_RAG_RETRIEVAL_`; sample values are in `.env.ex
 `compose.yaml` at the repository root wires a complete instance: extraction (MongoDB,
 Ollama, its workers, `scene-api`), Qdrant, and this service's workers and `query-api`, built
 from `Dockerfile` here. A one-shot `ollama-pull-retrieval` job runs `pull-models` first.
-MongoDB, Ollama, Qdrant and query-api are published on localhost only; query-api because
-nothing asserts the entitlements header yet. `CHUNKING_WORKERS`, `EMBEDDING_WORKERS`,
+MongoDB, Ollama, Qdrant, scene-api and query-api are published on localhost only; query-api
+because nothing asserts the entitlements header yet, and scene-api because it does not filter by
+entitlement. `CHUNKING_WORKERS`, `EMBEDDING_WORKERS`,
 `EMBEDDING_BATCH_SIZE`, `POLL_INTERVAL_SECONDS` and the `*_PORT` variables can be overridden
 from the shell or a `.env` next to `compose.yaml`.
 

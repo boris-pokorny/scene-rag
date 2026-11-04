@@ -101,6 +101,8 @@ in `.env.example`.
 `segmentation` and `enrichment` workers polling in a loop, `scene-api` on `localhost:8080`, and the
 `retrieval` service's `chunking` worker reading it (see `../retrieval/README.md`). MongoDB is also
 published on `localhost:27017`, so `mongosh` and the `pdm run` flow above reach the same stores.
+Both ports are published on localhost only; from another machine, use an SSH tunnel or a Compose
+override.
 Every service runs the one image `Dockerfile` builds (dependencies exported from `pdm.lock`,
 every extra installed, ffmpeg on the path); settings are explicit in the compose file, which does
 not read `.env`.
@@ -241,6 +243,9 @@ Rules a consumer relies on:
   are rare unless most of the store is retired or not yet backfilled under the pins.
 - **Liveness.** Listings hold live asset versions only; direct fetches answer with
   `"live": false` (and empty entitlements and sources) so a consumer can confirm a purge.
+- **Entitlements.** Scene records and asset versions publish an asset's entitlements, but the API
+  does not enforce them and has no notion of a caller: every client sees everything. Consumers
+  apply them, as query-api does, so keep the API on a trusted network.
 - **Errors** share one body, `{"error": {"code", "message"}}`, with `400` for a parameter that
   cannot be used, `404`, `405`, `503` for an unreadable derivative and `500` otherwise.
 

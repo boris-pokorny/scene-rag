@@ -1,22 +1,8 @@
-# A fully wired scene-rag instance: MongoDB for the stores, Ollama for the vision and
-# embedding models, Qdrant for the Search Index, the three extraction workers polling in a
-# loop, the scene-api role on localhost:${SCENE_API_PORT:-8080}, and the retrieval service's
-# chunking and embedding workers and its query-api role on localhost:${QUERY_API_PORT:-8081}
-# (REST routes and the MCP transport at /mcp). Drop media into extraction/data/media/.
-# The evaluation service runs on demand under the `evaluation` profile (see its entry).
+# A complete scene-rag instance. Drop media into extraction/data/media/.
+# NVIDIA GPU: `docker compose -f compose.yaml -f compose.gpu.yaml up`.
 #
-# Each image's own pull-models role pulls the models its configs name: extraction's the vision
-# model (enrichment config), retrieval's the embedding model (embedding config) and the
-# generator (query-api config).
-#
-# Paths inside file:// URIs cross containers: ingestion records /data/media/..., segmentation
-# reads it there and files derivatives under /data/derivatives, which enrichment and scene-api
-# read back. Every container therefore mounts those volumes at the same absolute path.
-#
-# extraction/.env is a `pdm run` feature and is not read here; every setting is explicit.
-# `${VAR:-default}` values can be overridden from the shell or a .env next to this file.
-#
-# Hosts with an NVIDIA GPU add the override: `docker compose -f compose.yaml -f compose.gpu.yaml up`.
+# file:// URIs cross containers, so /data/media and /data/derivatives must mount at the same paths.
+# extraction/.env is not read here. Override `${VAR:-default}` from the shell or a .env beside this file.
 name: scene-rag
 
 x-extraction: &extraction
@@ -38,7 +24,7 @@ x-extraction: &extraction
 services:
   mongo:
     image: docker.io/mongo:8
-    # Only on localhost, for `mongosh` and the `pdm run` flow of extraction/README.md.
+    # Localhost only, for `mongosh` and the `pdm run` flow.
     ports:
       - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
@@ -51,8 +37,7 @@ services:
 
   ollama:
     image: docker.io/ollama/ollama:0.40.12
-    # Only on localhost, for the `pdm run` flow of retrieval/README.md (`worker --step
-    # embedding` and `pull-models` on the host reach the same server as the containers).
+    # Localhost only, for the `pdm run` flow.
     ports:
       - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
@@ -65,23 +50,20 @@ services:
 
   qdrant:
     image: docker.io/qdrant/qdrant:v1.20.0
-    # Only on localhost, for the dashboard (/dashboard) and the `pdm run` flow of
-    # retrieval/README.md.
+    # Localhost only, for /dashboard and the `pdm run` flow.
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
     volumes:
       - qdrant-data:/qdrant/storage
     healthcheck:
-      # The image ships neither curl nor wget; bash's /dev/tcp checks that the port answers.
+      # The image has no curl or wget.
       test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  # One shot: the pull-models role puts the vision model the enrichment step's config names
-  # into the ollama volume and exits 0, so the model is named nowhere in this file. Enrichment
-  # waits for it, since a missing model ends that process at startup. A model already in the
-  # volume is not pulled again, so a later `up` needs no network.
+  # One shot: pulls the vision model enrichment's config names, unless already in the volume.
+  # Enrichment waits for it, since it exits at startup when the model is missing.
   ollama-pull:
     build: ./extraction
     image: scene-rag-extraction
@@ -133,17 +115,18 @@ services:
       ollama-pull:
         condition: service_completed_successfully
 
+  # Does not filter by entitlement, so published on loopback only.
   scene-api:
     <<: *extraction
     command: ["scene-api"]
     environment:
       <<: *extraction-env
-      # The code default 127.0.0.1 is unreachable from outside the container.
+      # The default 127.0.0.1 is unreachable from outside the container.
       SCENE_RAG_EXTRACTION_SCENE_API_HOST: 0.0.0.0
       SCENE_RAG_EXTRACTION_SCENE_API_PORT: "8080"
       SCENE_RAG_EXTRACTION_SCENE_API_PAGE_SIZE: ${SCENE_API_PAGE_SIZE:-100}
     ports:
-      - "${SCENE_API_PORT:-8080}:8080"
+      - "127.0.0.1:${SCENE_API_PORT:-8080}:8080"
     volumes:
       - derivatives:/data/derivatives:ro
     healthcheck:
@@ -152,8 +135,7 @@ services:
       timeout: 3s
       retries: 6
 
-  # The retrieval service: a separate image and a separate database on the same MongoDB. It
-  # reaches Media data only through scene-api, never through the extraction collections.
+  # Retrieval has its own image and database, and reads media data only through scene-api.
   chunking:
     build: ./retrieval
     image: scene-rag-retrieval
@@ -171,8 +153,7 @@ services:
       scene-api:
         condition: service_healthy
 
-  # The same for the embedding model and the generator, from the retrieval image and its
-  # embedding and query-api configs.
+  # One shot, like ollama-pull: the embedding model and the generator.
   ollama-pull-retrieval:
     build: ./retrieval
     image: scene-rag-retrieval
@@ -184,9 +165,7 @@ services:
       ollama:
         condition: service_healthy
 
-  # The embedding step reads the chunk collections the chunking worker writes, embeds them
-  # through Ollama and writes one Qdrant collection per embedding fingerprint, plus the index
-  # ledger (index_sets, indexes) in the same retrieval database.
+  # Writes one Qdrant collection per embedding fingerprint, and the index ledger to MongoDB.
   embedding:
     build: ./retrieval
     image: scene-rag-retrieval
@@ -208,12 +187,8 @@ services:
       ollama-pull-retrieval:
         condition: service_completed_successfully
 
-  # The query-api role: search and answers over HTTP (POST /search, POST /answer) and MCP
-  # (/mcp) on one port. It reads the index ledger, searches the Search Index, embeds queries
-  # and generates answers through Ollama, and proxies scene records and keyframes from
-  # scene-api. The caller's entitlements travel in the X-Scene-Rag-Entitlements header; a
-  # gateway in front is expected to assert them. Until one does, any client can claim any
-  # entitlement, so the port is published on loopback only.
+  # HTTP and MCP (/mcp) on one port. Any client can claim any entitlement until a gateway
+  # asserts the X-Scene-Rag-Entitlements header, so published on loopback only.
   query-api:
     build: ./retrieval
     image: scene-rag-retrieval
@@ -225,7 +200,7 @@ services:
       SCENE_RAG_RETRIEVAL_SEARCH_INDEX_URL: http://qdrant:6333
       SCENE_RAG_RETRIEVAL_OLLAMA_URL: http://ollama:11434
       SCENE_RAG_RETRIEVAL_SCENE_API_URL: http://scene-api:8080
-      # The code default 127.0.0.1 is unreachable from outside the container.
+      # The default 127.0.0.1 is unreachable from outside the container.
       SCENE_RAG_RETRIEVAL_QUERY_API_HOST: 0.0.0.0
       SCENE_RAG_RETRIEVAL_QUERY_API_PORT: "8081"
       # Host headers served: the published port and the compose network's name for it.
@@ -247,9 +222,7 @@ services:
       timeout: 3s
       retries: 6
 
-  # The evaluation service, on demand only (profile `evaluation`, so `up` leaves it out): it
-  # puts a dataset from evaluation/data/ to query-api over the compose network and keeps
-  # runs and verdicts in the eval-store volume.
+  # On demand only: the `evaluation` profile keeps it out of `up`.
   #   docker compose run --rm evaluation run --dataset /datasets/example/1.0.0.jsonl
   #   docker compose run --rm evaluation compare --candidate run-… [--baseline run-…]
   evaluation:
