@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher
 from scene_rag.extraction.segmentation import models
 from scene_rag.extraction.segmentation.config import SegmentationConfig
-from scene_rag.extraction.segmentation.dispatch import SerialDispatcher
 from scene_rag.extraction.segmentation.protocols import (
     Analysis,
     AudioExtractionError,

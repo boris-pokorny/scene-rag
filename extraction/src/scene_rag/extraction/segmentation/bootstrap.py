@@ -17,13 +17,15 @@ from pathlib import Path
 from typing import Final
 
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher, make_dispatcher
+from scene_rag.extraction.chassis.environment import optional_count, require
+from scene_rag.extraction.chassis.mongo import connect_mongo
+from scene_rag.extraction.chassis.polling import poll_forever
 from scene_rag.extraction.segmentation import settings as settings_module
 from scene_rag.extraction.segmentation.asset_registry import Document, MongoAssetVersionReader
 from scene_rag.extraction.segmentation.config import SegmentationConfig
 from scene_rag.extraction.segmentation.derivative_store import FilesystemDerivativeStore
-from scene_rag.extraction.segmentation.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.segmentation.ffmpeg_backend import FfmpegAudioClipper, SubprocessRunner
 from scene_rag.extraction.segmentation.file_locator import FileUriLocator
 from scene_rag.extraction.segmentation.models import truncate_to_millisecond
@@ -48,14 +50,8 @@ from scene_rag.extraction.segmentation.scenedetect_backend import (  # noqa: E40
 
 logger = logging.getLogger(__name__)
 
-# Operational guardrails, not tunables: the connectivity check's patience, and the longest
-# pause between retries once passes keep failing.
-_SERVER_SELECTION_TIMEOUT_MS: Final = 2000
-_MAX_BACKOFF_SECONDS: Final = 300.0
 # Subdirectory of the derivative root holding the scratch workspaces of versions in progress.
 WORKSPACE_DIRECTORY: Final = ".workspace"
-
-type ClientFactory = Callable[..., MongoClient[Document]]
 
 
 class SystemClock:
@@ -64,13 +60,6 @@ class SystemClock:
     def now(self) -> datetime:
         """Return the current UTC time at millisecond precision."""
         return truncate_to_millisecond(datetime.now(UTC))
-
-
-def _require(environ: Mapping[str, str], name: str, hint: str) -> str:
-    value = environ.get(name)
-    if not value:
-        raise RuntimeError(f"{name} is not set. {hint}")
-    return value
 
 
 def load_settings(environ: Mapping[str, str] | None = None) -> SegmentationSettings:
@@ -92,19 +81,19 @@ def load_settings(environ: Mapping[str, str] | None = None) -> SegmentationSetti
     poll_interval = env.get(settings_module.POLL_INTERVAL_SECONDS_ENV)
     mongo_hint = "Start MongoDB and point this at it, e.g. mongodb://localhost:27017."
     try:
-        workers = _count(env, settings_module.WORKERS_ENV)
-        audio_clip_workers = _count(env, settings_module.AUDIO_CLIP_WORKERS_ENV)
+        workers = optional_count(env, settings_module.WORKERS_ENV, minimum=1)
+        audio_clip_workers = optional_count(env, settings_module.AUDIO_CLIP_WORKERS_ENV, minimum=1)
         return SegmentationSettings(
-            registry_uri=_require(env, settings_module.REGISTRY_URI_ENV, mongo_hint),
-            registry_database=_require(
+            registry_uri=require(env, settings_module.REGISTRY_URI_ENV, mongo_hint),
+            registry_database=require(
                 env, settings_module.REGISTRY_DATABASE_ENV, "Name the registry database."
             ),
-            scene_store_uri=_require(env, settings_module.SCENE_STORE_URI_ENV, mongo_hint),
-            scene_store_database=_require(
+            scene_store_uri=require(env, settings_module.SCENE_STORE_URI_ENV, mongo_hint),
+            scene_store_database=require(
                 env, settings_module.SCENE_STORE_DATABASE_ENV, "Name the scene store database."
             ),
             derivative_root=Path(
-                _require(
+                require(
                     env,
                     settings_module.DERIVATIVE_ROOT_ENV,
                     "Point it at the directory to file keyframes and audio clips under.",
@@ -117,56 +106,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> SegmentationSetti
         )
     except ValueError as exc:
         raise RuntimeError(f"invalid settings: {exc}") from exc
-
-
-def _count(environ: Mapping[str, str], name: str) -> int | None:
-    """Read an optional count of at least one; ``None`` when unset.
-
-    Raises:
-        ValueError: Naming the variable, when the value is not a whole number of at least 1.
-    """
-    value = environ.get(name)
-    if not value:
-        return None
-    try:
-        count = int(value)
-    except ValueError:
-        count = 0
-    if count < 1:
-        raise ValueError(f"{name} must be a whole number of at least 1, not {value!r}")
-    return count
-
-
-def connect_mongo(
-    uri: str, *, redacted: str, client_factory: ClientFactory = MongoClient
-) -> MongoClient[Document]:
-    """Connect to a MongoDB and verify it answers.
-
-    Args:
-        uri: The connection string.
-        redacted: The connection string as it may appear in logs and errors.
-        client_factory: Builds the client from the connection string and keyword options;
-            `MongoClient` itself outside tests.
-
-    Returns:
-        A connected client; the caller owns it and closes it, e.g. with ``with``.
-
-    Raises:
-        RuntimeError: When the connection string is malformed or the server cannot be
-            reached.
-    """
-    try:
-        client = client_factory(
-            uri, tz_aware=True, serverSelectionTimeoutMS=_SERVER_SELECTION_TIMEOUT_MS
-        )
-        client.admin.command("ping")
-    except (PyMongoError, ValueError) as exc:  # pymongo raises ValueError for a bad port
-        raise RuntimeError(
-            f"Could not reach MongoDB at {redacted!r}: {exc}. Check that it is running and the "
-            "connection string is correct."
-        ) from exc
-    logger.info("connected to MongoDB at %s", redacted)
-    return client
 
 
 def require_ffmpeg(binary: str) -> None:
@@ -184,23 +123,6 @@ def require_ffmpeg(binary: str) -> None:
             f"ffmpeg not found as {binary!r}. Install it on the path or point "
             f"{settings_module.FFMPEG_BINARY_ENV} at the executable."
         )
-
-
-def make_dispatcher(workers: int, stack: contextlib.ExitStack, *, name: str) -> Dispatcher:
-    """Return the concurrency policy for ``workers``: serial for one, a thread pool above.
-
-    A pool is registered on ``stack``, so it drains before the stack's stores close. Every
-    call returns a policy of its own: a version thread blocks on the clip dispatcher, so the
-    two must never share one bounded pool, or the pool could deadlock on itself.
-
-    Args:
-        workers: Calls in flight at once.
-        stack: Owner of the pool's lifetime.
-        name: Prefix of the pool's thread names, for logs and tracebacks.
-    """
-    if workers == 1:
-        return SerialDispatcher()
-    return stack.enter_context(ThreadDispatcher(workers, thread_name_prefix=name))
 
 
 def create_service(
@@ -276,11 +198,6 @@ def create_scheduler(
     )
 
 
-def _backoff_seconds(interval: float, failures: int) -> float:
-    """Pause after ``failures`` consecutive failed passes: doubling from the interval, capped."""
-    return min(interval * 2.0**failures, max(interval, _MAX_BACKOFF_SECONDS))
-
-
 def run_worker(*, once: bool, sleep: Callable[[float], None] = time.sleep) -> None:
     """Entry point of the ``segmentation`` step in the worker role.
 
@@ -328,15 +245,6 @@ def run_worker(*, once: bool, sleep: Callable[[float], None] = time.sleep) -> No
             scheduler.run_once()
             return
         assert interval is not None  # checked above, before connecting
-        failures = 0
-        while True:
-            try:
-                scheduler.run_once()
-            except Exception:
-                pause = _backoff_seconds(interval, failures)
-                failures += 1
-                logger.exception("segmentation pass failed; retrying in %.1f s", pause)
-            else:
-                pause = interval
-                failures = 0
-            sleep(pause)
+        poll_forever(
+            scheduler.run_once, interval=interval, step="segmentation", sleep=sleep, log=logger
+        )

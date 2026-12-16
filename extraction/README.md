@@ -103,9 +103,10 @@ in `.env.example`.
 published on `localhost:27017`, so `mongosh` and the `pdm run` flow above reach the same stores.
 Both ports are published on localhost only; from another machine, use an SSH tunnel or a Compose
 override.
-Every service runs the one image `Dockerfile` builds (dependencies exported from `pdm.lock`,
-every extra installed, ffmpeg on the path); settings are explicit in the compose file, which does
-not read `.env`.
+`Dockerfile` builds two images from the same `pdm.lock` export and project wheel: `pipeline`
+(the default target; every step's extra and ffmpeg on the path) runs the three workers and
+`ollama-pull`, and `scene-api` (the role's own extra only, no ffmpeg, OpenCV or speech model
+runtime) runs the API. Settings are explicit in the compose file, which does not read `.env`.
 
 ```sh
 cd ..                                         # the repository root
@@ -278,3 +279,9 @@ to its `openapi.py` and `bootstrap.py`), uvicorn to its `bootstrap.py`, and a st
 imported by that step alone. The role obeys the step rules too: it imports no step, reads the
 environment only in its `bootstrap.py`, confines pymongo to its store readers, and never creates an
 index or writes (the owning steps create the indexes its queries need).
+Deployment code the composition roots share lives in `src/scene_rag/extraction/chassis/`: reading
+settings out of an environment mapping (`environment.py`), the MongoDB connectivity check
+(`mongo.py`), the worker loop with its backoff (`polling.py`) and the concurrency policies
+(`dispatch.py`). Each step's `bootstrap.py` hands it the variables it reads. The chassis is a
+leaf: it imports no step or role, reads no environment itself, and confines pymongo to
+`mongo.py`; none of it is fingerprinted.

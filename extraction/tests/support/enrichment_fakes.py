@@ -6,10 +6,10 @@ import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher
 from scene_rag.extraction.enrichment import models
 from scene_rag.extraction.enrichment.config import EnrichmentConfig
 from scene_rag.extraction.enrichment.description import DescriptionEnricher
-from scene_rag.extraction.enrichment.dispatch import SerialDispatcher
 from scene_rag.extraction.enrichment.protocols import (
     DerivativeUnavailableError,
     Dispatcher,

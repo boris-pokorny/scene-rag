@@ -10,11 +10,12 @@ import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final
 
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
+from scene_rag.extraction.chassis.environment import require
+from scene_rag.extraction.chassis.mongo import connect_mongo
+from scene_rag.extraction.chassis.polling import poll_forever
 from scene_rag.extraction.ingestion import settings as settings_module
 from scene_rag.extraction.ingestion.config import IngestionConfig
 from scene_rag.extraction.ingestion.models import truncate_to_millisecond
@@ -25,13 +26,6 @@ from scene_rag.extraction.ingestion.sources import FilesystemMediaSource
 
 logger = logging.getLogger(__name__)
 
-# Operational guardrails, not tunables: the connectivity check's patience, and the longest
-# pause between retries once passes keep failing.
-_SERVER_SELECTION_TIMEOUT_MS: Final = 2000
-_MAX_BACKOFF_SECONDS: Final = 300.0
-
-type ClientFactory = Callable[..., MongoClient[Document]]
-
 
 class SystemClock:
     """`Clock` over the system time, truncated to the millisecond the registry stores."""
@@ -39,13 +33,6 @@ class SystemClock:
     def now(self) -> datetime:
         """Return the current UTC time at millisecond precision."""
         return truncate_to_millisecond(datetime.now(UTC))
-
-
-def _require(environ: Mapping[str, str], name: str, hint: str) -> str:
-    value = environ.get(name)
-    if not value:
-        raise RuntimeError(f"{name} is not set. {hint}")
-    return value
 
 
 def load_settings(environ: Mapping[str, str] | None = None) -> IngestionSettings:
@@ -68,25 +55,25 @@ def load_settings(environ: Mapping[str, str] | None = None) -> IngestionSettings
     poll_interval = env.get(settings_module.POLL_INTERVAL_SECONDS_ENV)
     try:
         loaded = IngestionSettings(
-            registry_uri=_require(
+            registry_uri=require(
                 env,
                 settings_module.REGISTRY_URI_ENV,
                 "Start MongoDB and point this at it, e.g. mongodb://localhost:27017.",
             ),
-            registry_database=_require(
+            registry_database=require(
                 env, settings_module.REGISTRY_DATABASE_ENV, "Name the registry database."
             ),
             source_root=Path(
-                _require(
+                require(
                     env,
                     settings_module.SOURCE_ROOT_ENV,
                     "Point it at the directory holding the media files.",
                 )
             ).resolve(),
-            source_id=_require(env, settings_module.SOURCE_ID_ENV, "Name the source."),
+            source_id=require(env, settings_module.SOURCE_ID_ENV, "Name the source."),
             source_entitlements=frozenset(
                 part.strip()
-                for part in _require(
+                for part in require(
                     env,
                     settings_module.SOURCE_ENTITLEMENTS_ENV,
                     "List the entitlements granted to every file, comma separated.",
@@ -103,39 +90,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> IngestionSettings
             f"Point {settings_module.SOURCE_ROOT_ENV} at the directory holding the media files."
         )
     return loaded
-
-
-def connect_mongo(
-    settings: IngestionSettings, *, client_factory: ClientFactory = MongoClient
-) -> MongoClient[Document]:
-    """Connect to the registry's MongoDB and verify it answers.
-
-    Args:
-        settings: Supplies the connection string.
-        client_factory: Builds the client from the connection string and keyword options;
-            `MongoClient` itself outside tests.
-
-    Returns:
-        A connected client; the caller owns it and closes it, e.g. with ``with``.
-
-    Raises:
-        RuntimeError: When the connection string is malformed or the server cannot be
-            reached.
-    """
-    try:
-        client = client_factory(
-            settings.registry_uri,
-            tz_aware=True,
-            serverSelectionTimeoutMS=_SERVER_SELECTION_TIMEOUT_MS,
-        )
-        client.admin.command("ping")
-    except (PyMongoError, ValueError) as exc:  # pymongo raises ValueError for a bad port
-        raise RuntimeError(
-            f"Could not reach MongoDB at {settings.redacted_registry_uri!r}: {exc}. "
-            f"Check that it is running and {settings_module.REGISTRY_URI_ENV} is correct."
-        ) from exc
-    logger.info("connected to MongoDB at %s", settings.redacted_registry_uri)
-    return client
 
 
 def create_registry(
@@ -164,11 +118,6 @@ def create_service(
     )
 
 
-def _backoff_seconds(interval: float, failures: int) -> float:
-    """Pause after ``failures`` consecutive failed passes: doubling from the interval, capped."""
-    return min(interval * 2.0**failures, max(interval, _MAX_BACKOFF_SECONDS))
-
-
 def run_worker(*, once: bool, sleep: Callable[[float], None] = time.sleep) -> None:
     """Entry point of the ``ingestion`` step in the worker role.
 
@@ -192,22 +141,15 @@ def run_worker(*, once: bool, sleep: Callable[[float], None] = time.sleep) -> No
             f"{settings_module.POLL_INTERVAL_SECONDS_ENV} is not set. "
             "Give the pause between passes in seconds, or run with --once."
         )
-    with connect_mongo(settings) as client:
+    with connect_mongo(
+        settings.registry_uri,
+        redacted=settings.redacted_registry_uri,
+        hint=f"Check that it is running and {settings_module.REGISTRY_URI_ENV} is correct.",
+    ) as client:
         service = create_service(settings, client)
         logger.info("ingestion fingerprint %s", service.fingerprint)
         if once:
             service.run_once()
             return
         assert interval is not None  # checked above, before connecting
-        failures = 0
-        while True:
-            try:
-                service.run_once()
-            except Exception:
-                pause = _backoff_seconds(interval, failures)
-                failures += 1
-                logger.exception("ingestion pass failed; retrying in %.1f s", pause)
-            else:
-                pause = interval
-                failures = 0
-            sleep(pause)
+        poll_forever(service.run_once, interval=interval, step="ingestion", sleep=sleep, log=logger)

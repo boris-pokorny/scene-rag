@@ -8,9 +8,9 @@ from typing import Literal
 
 import pytest
 
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.segmentation import models
 from scene_rag.extraction.segmentation.config import SegmentationConfig
-from scene_rag.extraction.segmentation.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.segmentation.models import SegmentationReport
 from scene_rag.extraction.segmentation.protocols import (
     Analysis,

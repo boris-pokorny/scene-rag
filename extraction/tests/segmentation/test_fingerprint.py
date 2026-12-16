@@ -6,7 +6,7 @@ from scene_rag.extraction.segmentation import fingerprint
 from scene_rag.extraction.segmentation.config import SegmentationConfig
 
 # Modules of the step whose changes must never imply reprocessing.
-DEPLOYMENT_MODULES = ("bootstrap.py", "scene_store.py", "scheduler.py", "dispatch.py")
+DEPLOYMENT_MODULES = ("bootstrap.py", "scene_store.py", "scheduler.py")
 
 
 class TestGivenPackageSources:

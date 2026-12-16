@@ -1,4 +1,6 @@
 import dataclasses
+import functools
+import logging
 from collections.abc import Callable
 from datetime import UTC
 from pathlib import Path
@@ -7,6 +9,7 @@ from typing import cast
 import pytest
 from pymongo.errors import ServerSelectionTimeoutError
 
+from scene_rag.extraction.chassis import mongo
 from scene_rag.extraction.ingestion import bootstrap, settings
 from scene_rag.extraction.ingestion.models import IngestionReport
 from scene_rag.extraction.ingestion.settings import IngestionSettings
@@ -176,7 +179,7 @@ class TestGivenWorkerLoop:
             service = CountingService(failing)
             client = FakeMongoClient(loaded.registry_uri)
             monkeypatch.setattr(bootstrap, "load_settings", lambda: loaded)
-            monkeypatch.setattr(bootstrap, "connect_mongo", lambda settings: client)
+            monkeypatch.setattr(bootstrap, "connect_mongo", lambda uri, **_: client)
             monkeypatch.setattr(bootstrap, "create_service", lambda settings, client: service)
             return service, client
 
@@ -220,6 +223,9 @@ class TestGivenWorkerLoop:
             bootstrap.run_worker(once=False, sleep=sleep)
 
         assert service.passes == 3
+        (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert record.name == bootstrap.__name__
+        assert record.getMessage() == "ingestion pass failed; retrying in 2.5 s"
         assert "pass 2 failed" in caplog.text
 
     def test_when_sleep_interrupts_then_one_pass_per_wakeup_and_client_closed(
@@ -234,36 +240,6 @@ class TestGivenWorkerLoop:
         assert service.passes == 3
         assert slept == [2.5, 2.5, 2.5]
         assert client.closed
-
-    def test_when_passes_keep_failing_then_pause_doubles_until_one_succeeds(
-        self, wire: Wire, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        wire(failing=frozenset({1, 2, 3}))
-        slept, sleep = self.interrupt_after(5)
-
-        with pytest.raises(KeyboardInterrupt):
-            bootstrap.run_worker(once=False, sleep=sleep)
-
-        assert slept == [2.5, 5.0, 10.0, 2.5, 2.5]
-        assert "retrying in 10.0 s" in caplog.text
-
-    def test_when_backoff_reaches_cap_then_stays_there(self, wire: Wire) -> None:
-        wire(failing=frozenset({1, 2, 3}), poll_interval="200")
-        slept, sleep = self.interrupt_after(3)
-
-        with pytest.raises(KeyboardInterrupt):
-            bootstrap.run_worker(once=False, sleep=sleep)
-
-        assert slept == [200.0, 300.0, 300.0]
-
-    def test_when_interval_above_cap_then_interval_kept(self, wire: Wire) -> None:
-        wire(failing=frozenset({1, 2}), poll_interval="400")
-        slept, sleep = self.interrupt_after(2)
-
-        with pytest.raises(KeyboardInterrupt):
-            bootstrap.run_worker(once=False, sleep=sleep)
-
-        assert slept == [400.0, 400.0]
 
     def test_when_looping_without_poll_interval_then_error_before_connecting(
         self, wire: Wire
@@ -287,33 +263,34 @@ class TestGivenWorkerLoop:
 class TestGivenUnreachableServer:
     """Settings pointing the registry at a server that refuses the connectivity check."""
 
-    @pytest.fixture
-    def unreachable(self, environment: dict[str, str]) -> IngestionSettings:
-        environment[settings.REGISTRY_URI_ENV] = "mongodb://app:s3cret@127.0.0.1:1"
-        return bootstrap.load_settings(environment)
-
-    def test_when_connecting_then_runtime_error_without_password(
-        self, unreachable: IngestionSettings
+    def test_when_worker_starts_then_error_names_variable_without_password(
+        self, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        environment[settings.REGISTRY_URI_ENV] = "mongodb://app:s3cret@127.0.0.1:1"
+        loaded = bootstrap.load_settings(environment)
         created: list[FakeMongoClient] = []
 
         def refusing(uri: str, **options: object) -> FakeMongoClient:
             created.append(FakeMongoClient(uri, refuse=True, **options))
             return created[-1]
 
-        with pytest.raises(RuntimeError, match="Could not reach MongoDB") as exc_info:
-            bootstrap.connect_mongo(
-                unreachable, client_factory=cast("bootstrap.ClientFactory", refusing)
-            )
+        monkeypatch.setattr(bootstrap, "load_settings", lambda: loaded)
+        monkeypatch.setattr(
+            bootstrap,
+            "connect_mongo",
+            functools.partial(
+                mongo.connect_mongo, client_factory=cast("mongo.ClientFactory", refusing)
+            ),
+        )
 
-        assert "s3cret" not in str(exc_info.value)
-        assert "mongodb://***@127.0.0.1:1" in str(exc_info.value)
+        with pytest.raises(RuntimeError) as exc_info:
+            bootstrap.run_worker(once=True)
+
+        message = str(exc_info.value)
+        assert message.startswith("Could not reach MongoDB at 'mongodb://***@127.0.0.1:1': ")
+        assert message.endswith(
+            f". Check that it is running and {settings.REGISTRY_URI_ENV} is correct."
+        )
+        assert "s3cret" not in message
         (client,) = created
         assert client.uri == "mongodb://app:s3cret@127.0.0.1:1"
-        assert client.options == {"tz_aware": True, "serverSelectionTimeoutMS": 2000}
-
-    def test_when_uri_malformed_then_runtime_error(self, environment: dict[str, str]) -> None:
-        environment[settings.REGISTRY_URI_ENV] = "mongodb://127.0.0.1:notaport"
-
-        with pytest.raises(RuntimeError, match="Could not reach MongoDB"):
-            bootstrap.connect_mongo(bootstrap.load_settings(environment))

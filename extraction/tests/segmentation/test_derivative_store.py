@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from scene_rag.extraction.chassis.dispatch import ThreadDispatcher
 from scene_rag.extraction.segmentation.derivative_store import FilesystemDerivativeStore
-from scene_rag.extraction.segmentation.dispatch import ThreadDispatcher
 
 
 def write(directory: Path, name: str, data: bytes) -> Path:

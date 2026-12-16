@@ -1,9 +1,11 @@
-"""Concurrency policies behind `Dispatcher`: one after another, or on a thread pool.
+"""Concurrency policies behind a step's `Dispatcher`: one after another, or on a thread pool.
 
-Deployment code, chosen by `bootstrap` from the settings and never fingerprinted: a policy
-changes when results arrive, never what they are.
+Deployment code, chosen by a step's `bootstrap` from the settings and never fingerprinted: a
+policy changes when results arrive, never what they are. Each step declares `Dispatcher` in its
+own ``protocols``; the classes here satisfy it structurally.
 """
 
+import contextlib
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from types import TracebackType
@@ -74,3 +76,23 @@ class ThreadDispatcher:
     ) -> None:
         """Wait for the running calls and release the threads."""
         self._executor.shutdown(wait=True)
+
+
+def make_dispatcher(
+    workers: int, stack: contextlib.ExitStack, *, name: str
+) -> SerialDispatcher | ThreadDispatcher:
+    """Return the concurrency policy for ``workers``: serial for one, a thread pool above.
+
+    A pool is registered on ``stack``, so it drains before the stack's stores close. Every
+    call returns a policy of its own: a call running on one pool may block on another (a
+    version waiting on its audio clips, say), so two batches must never share one bounded
+    pool, or the pool could deadlock on itself.
+
+    Args:
+        workers: Calls in flight at once.
+        stack: Owner of the pool's lifetime.
+        name: Prefix of the pool's thread names, for logs and tracebacks.
+    """
+    if workers == 1:
+        return SerialDispatcher()
+    return stack.enter_context(ThreadDispatcher(workers, thread_name_prefix=name))

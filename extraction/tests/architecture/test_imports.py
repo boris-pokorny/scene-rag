@@ -1,4 +1,7 @@
-"""Import rules: step and role isolation, environment only in bootstrap, tools confined."""
+"""Import rules: step and role isolation, environment only in bootstrap, tools confined.
+
+The chassis, the deployment code shared by every composition root, is a leaf beside them.
+"""
 
 import ast
 from pathlib import Path
@@ -10,6 +13,11 @@ STEPS = {"ingestion", "segmentation", "enrichment"}
 ROLES = {"scene_api"}
 # Steps and roles alike: a subpackage with its own models, protocols, settings and bootstrap.
 PACKAGES = STEPS | ROLES
+# Deployment code shared by the composition roots; not a package in the sense above, so any
+# step or role may import it.
+CHASSIS = "chassis"
+# The chassis modules that may import pymongo.
+CHASSIS_STORE_BACKENDS = {"mongo.py"}
 
 # Per package: the modules that may import pymongo, besides bootstrap.
 STORE_BACKENDS = {
@@ -78,6 +86,7 @@ def package_of(module: Path) -> str | None:
 PACKAGE_MODULES = [module for module in modules_under(SERVICE) if package_of(module) is not None]
 ROLE_MODULES = [module for module in PACKAGE_MODULES if package_of(module) in ROLES]
 ALL_MODULES = modules_under(SERVICE)
+CHASSIS_MODULES = modules_under(SERVICE / CHASSIS)
 
 
 def module_id(module: Path) -> str:
@@ -109,6 +118,39 @@ class TestGivenPackageModules:
         package = package_of(module)
         assert package is not None
         if module.name in STORE_BACKENDS.get(package, set()) | {"bootstrap.py"}:
+            return
+        uses_pymongo = any(
+            name.split(".")[0] in {"pymongo", "bson"} for name in imported_names(module)
+        )
+        assert not uses_pymongo, f"{module_id(module)} imports pymongo"
+
+
+class TestGivenChassisModules:
+    """The chassis serves every step and role, so it may depend on none of them."""
+
+    def test_when_listed_then_present_and_not_a_package(self) -> None:
+        assert (SERVICE / CHASSIS).is_dir()
+        assert CHASSIS not in PACKAGES
+
+    @pytest.mark.parametrize("module", CHASSIS_MODULES, ids=module_id)
+    def test_when_in_chassis_then_no_step_or_role_import(self, module: Path) -> None:
+        packages = {f"scene_rag.extraction.{package}" for package in PACKAGES}
+        offending = {
+            name
+            for name in imported_names(module)
+            if any(name == p or name.startswith(p + ".") for p in packages)
+        }
+        assert not offending, f"{module_id(module)} imports {sorted(offending)}"
+
+    @pytest.mark.parametrize("module", CHASSIS_MODULES, ids=module_id)
+    def test_when_in_chassis_then_no_environment_access(self, module: Path) -> None:
+        accesses = attribute_accesses(module)
+        assert "os.environ" not in accesses, f"{module_id(module)} reads os.environ"
+        assert "os.getenv" not in accesses, f"{module_id(module)} reads os.getenv"
+
+    @pytest.mark.parametrize("module", CHASSIS_MODULES, ids=module_id)
+    def test_when_not_store_backend_then_no_pymongo_import(self, module: Path) -> None:
+        if module.name in CHASSIS_STORE_BACKENDS:
             return
         uses_pymongo = any(
             name.split(".")[0] in {"pymongo", "bson"} for name in imported_names(module)

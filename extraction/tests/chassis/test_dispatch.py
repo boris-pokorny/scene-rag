@@ -1,12 +1,19 @@
 """The concurrency policies: same results in the same order, whichever runs the calls."""
 
+import contextlib
 import threading
 import time
 from collections.abc import Iterator
 
 import pytest
 
-from scene_rag.extraction.segmentation.dispatch import SerialDispatcher, ThreadDispatcher
+from scene_rag.extraction.chassis.dispatch import (
+    SerialDispatcher,
+    ThreadDispatcher,
+    make_dispatcher,
+)
+from scene_rag.extraction.enrichment import protocols as enrichment_protocols
+from scene_rag.extraction.segmentation import protocols as segmentation_protocols
 from scene_rag.extraction.segmentation.protocols import Dispatcher
 
 
@@ -98,3 +105,41 @@ class TestGivenThreadDispatcher:
 
         with pytest.raises(RuntimeError, match="shutdown"):
             list(dispatcher.map(square, [2]))
+
+
+class TestGivenStepProtocols:
+    """Each step owns its `Dispatcher` Protocol; the chassis policies satisfy every one."""
+
+    def test_when_assigned_to_each_step_protocol_then_accepted(self) -> None:
+        # The annotations are the check: mypy rejects a policy that drifts from a Protocol.
+        with ThreadDispatcher(1) as threads:
+            segmentation: list[segmentation_protocols.Dispatcher] = [SerialDispatcher(), threads]
+            enrichment: list[enrichment_protocols.Dispatcher] = [SerialDispatcher(), threads]
+
+            assert [list(d.map(abs, [-2])) for d in segmentation + enrichment] == [[2]] * 4
+
+
+class TestGivenMakeDispatcher:
+    """The policy chosen for a worker count, and who closes it."""
+
+    def test_when_one_worker_then_serial_and_nothing_to_close(self) -> None:
+        with contextlib.ExitStack() as stack:
+            dispatcher = make_dispatcher(1, stack, name="test")
+
+        assert isinstance(dispatcher, SerialDispatcher)
+
+    def test_when_several_workers_then_pool_drained_when_stack_closes(self) -> None:
+        with contextlib.ExitStack() as stack:
+            dispatcher = make_dispatcher(3, stack, name="test")
+            assert isinstance(dispatcher, ThreadDispatcher) and dispatcher.workers == 3
+            assert list(dispatcher.map(abs, [-1])) == [1]
+
+        with pytest.raises(RuntimeError, match="shutdown"):
+            list(dispatcher.map(abs, [-1]))
+
+    def test_when_called_twice_then_two_pools(self) -> None:
+        with contextlib.ExitStack() as stack:
+            first = make_dispatcher(2, stack, name="a")
+            second = make_dispatcher(2, stack, name="b")
+
+            assert first is not second

@@ -1,14 +1,12 @@
 """Composition of the scene-api role: settings, connections, the served application."""
 
 import logging
-from collections.abc import Mapping
 from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pymongo import MongoClient
-from pymongo.errors import ServerSelectionTimeoutError
 
 from scene_rag.extraction.scene_api import bootstrap, settings
 from scene_rag.extraction.scene_api.asset_registry import Document
@@ -17,21 +15,11 @@ from tests.support.scene_api_fakes import make_scene_api_harness
 
 
 class FakeMongoClient:
-    """Stands in for MongoClient: keeps its options, answers or refuses a ping, closes on exit."""
+    """Stands in for a connected MongoClient: records its URI and whether it was closed."""
 
-    def __init__(
-        self, uri: str, options: Mapping[str, object] | None = None, *, refuse: bool = False
-    ) -> None:
+    def __init__(self, uri: str) -> None:
         self.uri = uri
-        self.options = dict(options or {})
         self.closed = False
-        self._refuse = refuse
-        self.admin = self
-
-    def command(self, name: str) -> dict[str, int]:
-        if self._refuse:
-            raise ServerSelectionTimeoutError("127.0.0.1:1: connection refused")
-        return {"ok": 1}
 
     def __enter__(self) -> FakeMongoClient:
         return self
@@ -131,38 +119,6 @@ class TestGivenEnvironment:
             monkeypatch.setenv(name, value)
 
         assert bootstrap.load_settings().port == 9000
-
-
-class TestGivenMongo:
-    """Connecting to the stores."""
-
-    def test_when_server_answers_then_client_returned_with_options(self) -> None:
-        made: list[FakeMongoClient] = []
-
-        def factory(uri: str, **options: object) -> MongoClient[Document]:
-            made.append(FakeMongoClient(uri, options))
-            return cast(MongoClient[Document], made[-1])
-
-        client = bootstrap.connect_mongo(
-            "mongodb://u:p@h:27017", redacted="mongodb://***@h:27017", client_factory=factory
-        )
-
-        assert cast(object, client) is made[0]
-        assert made[0].options == {"tz_aware": True, "serverSelectionTimeoutMS": 2000}
-
-    def test_when_server_refuses_then_runtime_error_names_redacted_uri(self) -> None:
-        def factory(uri: str, **options: object) -> MongoClient[Document]:
-            return cast(MongoClient[Document], FakeMongoClient(uri, options, refuse=True))
-
-        with pytest.raises(RuntimeError, match="mongodb://\\*\\*\\*@h:27017") as exc_info:
-            bootstrap.connect_mongo(
-                "mongodb://u:p@h:27017", redacted="mongodb://***@h:27017", client_factory=factory
-            )
-        assert "u:p" not in str(exc_info.value)
-
-    def test_when_uri_malformed_then_runtime_error(self) -> None:
-        with pytest.raises(RuntimeError, match="Could not reach"):
-            bootstrap.connect_mongo("mongodb://h:notaport", redacted="mongodb://h:notaport")
 
 
 class TestGivenWiring:

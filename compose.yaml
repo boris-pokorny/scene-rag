@@ -5,8 +5,12 @@
 # extraction/.env is not read here. Override `${VAR:-default}` from the shell or a .env beside this file.
 name: scene-rag
 
+# Workers run the `pipeline` image (every step's extra, ffmpeg); scene-api overrides it with
+# the slim `scene-api` image. Both targets come from extraction/Dockerfile.
 x-extraction: &extraction
-  build: ./extraction
+  build:
+    context: ./extraction
+    target: pipeline
   image: scene-rag-extraction
   restart: unless-stopped
   environment: &extraction-env
@@ -65,7 +69,9 @@ services:
   # One shot: pulls the vision model enrichment's config names, unless already in the volume.
   # Enrichment waits for it, since it exits at startup when the model is missing.
   ollama-pull:
-    build: ./extraction
+    build:
+      context: ./extraction
+      target: pipeline
     image: scene-rag-extraction
     command: ["pull-models"]
     environment:
@@ -118,6 +124,10 @@ services:
   # Does not filter by entitlement, so published on loopback only.
   scene-api:
     <<: *extraction
+    build:
+      context: ./extraction
+      target: scene-api
+    image: scene-rag-scene-api
     command: ["scene-api"]
     environment:
       <<: *extraction-env

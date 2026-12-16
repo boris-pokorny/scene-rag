@@ -3,7 +3,7 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scene_rag.extraction.enrichment.dispatch import ThreadDispatcher
+from scene_rag.extraction.chassis.dispatch import ThreadDispatcher
 from scene_rag.extraction.enrichment.models import EnrichmentReport
 from tests.support.enrichment_fakes import (
     make_enrichment,

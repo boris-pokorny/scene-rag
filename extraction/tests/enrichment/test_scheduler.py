@@ -5,7 +5,7 @@ from typing import cast
 
 import pytest
 
-from scene_rag.extraction.enrichment.dispatch import SerialDispatcher, ThreadDispatcher
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.enrichment.models import EnrichmentReport, SceneSetSummary
 from scene_rag.extraction.enrichment.protocols import VersionRetiredError
 from scene_rag.extraction.enrichment.scheduler import Scheduler, Work

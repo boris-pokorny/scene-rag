@@ -20,7 +20,6 @@ DEPLOYMENT_MODULES = (
     "asset_registry.py",
     "scheduler.py",
     "service.py",
-    "dispatch.py",
 )
 DIGEST = "sha256:" + "ab" * 32
 DESCRIPTION = DescriptionConfig()

@@ -3,7 +3,7 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scene_rag.extraction.segmentation.dispatch import ThreadDispatcher
+from scene_rag.extraction.chassis.dispatch import ThreadDispatcher
 from tests.support.segmentation_fakes import (
     T0,
     make_segmentation_harness,

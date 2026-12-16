@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from scene_rag.extraction.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.segmentation.config import SegmentationConfig
-from scene_rag.extraction.segmentation.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.extraction.segmentation.ffmpeg_backend import (
     FfmpegAudioClipper,
     SubprocessRunner,
