@@ -114,7 +114,7 @@ def connect_scene_api(
     except SceneApiError as exc:
         raise RuntimeError(
             f"The scene-api is not reachable at {settings.redacted_scene_api_url}: {exc}. "
-            "Start it (`pdm run scene-api` in the extraction service, or `docker compose up`) "
+            "Start it (`uv run poe scene-api` in the extraction service, or `docker compose up`) "
             f"or point {settings_module.SCENE_API_URL_ENV} at it."
         ) from exc
     logger.info("connected to scene-api at %s", settings.redacted_scene_api_url)

@@ -48,7 +48,7 @@ def _query_api_bootstrap() -> ModuleType:
     except ImportError as exc:
         raise RuntimeError(
             f"The query-api role cannot be imported: {exc}. "
-            "Install its extra with `pdm install -G query-api`."
+            "Install its extra with `uv sync --extra query-api`."
         ) from exc
     return bootstrap
 

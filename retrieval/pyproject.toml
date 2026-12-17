@@ -31,22 +31,26 @@ dev = [
     "pytest-cov>=6",
     # Drives the FastAPI test client.
     "httpx>=0.27",
+    "poethepoet>=0.37",
 ]
 
 [build-system]
-requires = ["pdm-backend"]
-build-backend = "pdm.backend"
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
 
-[tool.pdm.build]
-package-dir = "src"
-includes = ["src/scene_rag"]
+[tool.uv.build-backend]
+# A namespace package: `scene_rag` is shared with the other services, this wheel ships only
+# `scene_rag.retrieval`.
+module-name = "scene_rag.retrieval"
 
-[tool.pdm.scripts]
-# Load this service's .env for every `pdm run`; real environment variables win.
-_.env_file = ".env"
-lint = { composite = [
-    "ruff check src tests",
-    "ruff format --check src tests",
+[tool.poe]
+# Load this service's .env for every `uv run poe` task; real environment variables win.
+envfile = ".env"
+
+[tool.poe.tasks]
+lint = { sequence = [
+    { cmd = "ruff check src tests" },
+    { cmd = "ruff format --check src tests" },
 ] }
 format = "ruff format src tests"
 typecheck = "mypy"
@@ -63,7 +67,6 @@ mcp-schemas = "python -m scene_rag.retrieval.query_api.mcp_schema"
 [tool.ruff]
 line-length = 100
 src = ["src", "."]
-extend-exclude = ["__pypackages__"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "D", "ANN"]

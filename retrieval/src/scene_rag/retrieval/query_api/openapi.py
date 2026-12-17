@@ -2,7 +2,7 @@
 
 The routes of `create_app` reference ``#/components/schemas/<Name>``; this module embeds the
 JSON Schemas of ``contracts/published`` under those names and writes the document next to
-them. ``pdm run openapi`` regenerates it; a contract test fails when the committed copy
+them. ``uv run poe openapi`` regenerates it; a contract test fails when the committed copy
 differs.
 """
 

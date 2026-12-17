@@ -19,27 +19,28 @@ pinned by `contracts/internal/`.
 
 ## Setup
 
-pdm in PEP 582 mode (`use_venv = false`): packages land in `__pypackages__/`.
+uv manages the project; `uv sync` creates `.venv/` and installs from `uv.lock`. The commands
+below are poethepoet tasks (`[tool.poe.tasks]` in `pyproject.toml`), run with `uv run poe`.
 
 ```sh
-pdm install
-cp .env.example .env          # local settings, loaded by `pdm run`; ignored by git
+uv sync --extra embedding --extra query-api   # FastAPI, uvicorn and the MCP SDK for the API role
+cp .env.example .env          # local settings, loaded by `uv run poe`; ignored by git
 docker run -d --name scene-rag-mongo -p 27017:27017 docker.io/mongo
 docker run -d --name scene-rag-qdrant -p 6333:6333 docker.io/qdrant/qdrant:v1.20.0
 docker run -d --name scene-rag-ollama -p 11434:11434 docker.io/ollama/ollama:0.40.12
-pdm run pull-models           # the embedding model and the generator, then exit
+uv run poe pull-models        # the embedding model and the generator, then exit
 ```
 
-Chunking also needs a `scene-api` over filled stores (`pdm run scene-api` in `../extraction`),
+Chunking also needs a `scene-api` over filled stores (`uv run poe scene-api` in `../extraction`),
 or use [Docker Compose](#run-with-docker-compose) for everything at once.
 
 ## Run
 
 ```sh
-pdm run worker --step chunking --once     # one pass; without --once, poll in a loop
-pdm run worker --step embedding --once
-pdm run query-api                         # HTTP and MCP on QUERY_API_HOST:QUERY_API_PORT
-pdm run query-api --transport stdio --entitlements public   # MCP for a local client
+uv run poe worker --step chunking --once  # one pass; without --once, poll in a loop
+uv run poe worker --step embedding --once
+uv run poe query-api                      # HTTP and MCP on QUERY_API_HOST:QUERY_API_PORT
+uv run poe query-api --transport stdio --entitlements public   # MCP for a local client
 ```
 
 Settings (where and how fast) come from the environment. Hyperparameters (what is produced)
@@ -71,7 +72,7 @@ All variables are prefixed `SCENE_RAG_RETRIEVAL_`; sample values are in `.env.ex
 `compose.yaml` at the repository root wires a complete instance: extraction (MongoDB,
 Ollama, its workers, `scene-api`), Qdrant, and this service's workers and `query-api`, built
 from `Dockerfile` here. A one-shot `ollama-pull-retrieval` job runs `pull-models` first.
-`Dockerfile` builds two images from the same `pdm.lock` export and project wheel: `worker`
+`Dockerfile` builds two images from the same `uv.lock` export and project wheel: `worker`
 (the base dependencies only) runs the chunking and embedding workers, and `query-api` (the
 default target; the role's extra on top) runs the API and `ollama-pull-retrieval`.
 MongoDB, Ollama, Qdrant, scene-api and query-api are published on localhost only; query-api
@@ -182,8 +183,8 @@ stateless route of the same application. Errors carry the HTTP error code; a fai
 is reported by code and a fixed message, its detail goes to the log.
 
 Published contracts (`contracts/published/`): the schemas with samples,
-`query-api.openapi.json` (`pdm run openapi`) and `query-api.mcp.json`
-(`pdm run mcp-schemas`); contract tests fail when a committed copy is stale. The role never
+`query-api.openapi.json` (`uv run poe openapi`) and `query-api.mcp.json`
+(`uv run poe mcp-schemas`); contract tests fail when a committed copy is stale. The role never
 writes a store. Retriever, reranker, refusal policy, generator and scene reader are
 extension points composed in `bootstrap.py`.
 
@@ -197,11 +198,11 @@ against the caller's entitlements (any entitled caller who knows a digest gets t
 ## Develop
 
 ```sh
-pdm run lint              # ruff check + ruff format --check
-pdm run format            # ruff format
-pdm run typecheck         # mypy --strict
-pdm run test              # pytest, coverage threshold 95%; MongoDB and Qdrant cases skip when unreachable
-pdm run test-integration  # only those cases, without the threshold
+uv run poe lint              # ruff check + ruff format --check
+uv run poe format            # ruff format
+uv run poe typecheck         # mypy --strict
+uv run poe test              # pytest, coverage threshold 95%; MongoDB and Qdrant cases skip when unreachable
+uv run poe test-integration  # only those cases, without the threshold
 ```
 
 The integration cases need a MongoDB at `CHUNK_STORE_URI` and, when marked `qdrant`, a Qdrant

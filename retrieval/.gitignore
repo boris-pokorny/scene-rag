@@ -1,8 +1,5 @@
-# pdm (PEP 582 mode) / Python tooling
-__pypackages__/
+# uv / Python tooling
 __pycache__/
-.pdm-python
-.pdm-build/
 .venv/
 dist/
 *.egg-info/

@@ -2,7 +2,7 @@
 
 What a client learns from ``tools/list`` and ``resources/templates/list``, with the input and
 output schemas the SDK derives from the adapter's signatures, written next to the OpenAPI
-document. ``pdm run mcp-schemas`` regenerates it; a contract test fails when the committed
+document. ``uv run poe mcp-schemas`` regenerates it; a contract test fails when the committed
 copy differs.
 """
 

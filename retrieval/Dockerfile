@@ -4,16 +4,17 @@
 # and so can run every role, `pull-models` included, which also resolves the generator through
 # the query-api bootstrap. Both install the same project wheel: a role process imports only its
 # own subpackage and extra (see pyproject.toml), so the code a role never runs costs nothing but
-# bytes. Dependencies come from pdm.lock through `pdm export`, so the images and a local
-# `pdm install` agree; the runtime stages have neither pdm nor __pypackages__.
+# bytes. Dependencies come from uv.lock through `uv export`, so the images and a local
+# `uv sync` agree; the runtime stages have neither uv nor a .venv.
 FROM python:3.14-slim AS builder
-RUN pip install --no-cache-dir pdm==2.26.8
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/uv
 WORKDIR /build
-COPY pyproject.toml pdm.lock README.md ./
-RUN pdm export --prod -G embedding -o worker.txt \
- && pdm export --prod -G embedding -G query-api -o query-api.txt
+COPY pyproject.toml uv.lock README.md ./
+RUN uv export --frozen --no-dev --no-emit-project --extra embedding -o worker.txt \
+ && uv export --frozen --no-dev --no-emit-project --extra embedding --extra query-api \
+        -o query-api.txt
 COPY src ./src
-RUN pip wheel --no-deps --no-cache-dir --wheel-dir /wheels .
+RUN uv build --wheel --out-dir /wheels
 
 # What every role shares: the non-root user, unbuffered logs, the command line.
 FROM python:3.14-slim AS base
