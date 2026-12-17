@@ -28,7 +28,7 @@ x-extraction: &extraction
 services:
   mongo:
     image: docker.io/mongo:8
-    # Localhost only, for `mongosh` and the `pdm run` flow.
+    # Localhost only, for `mongosh` and the `uv run poe` flow.
     ports:
       - "127.0.0.1:${MONGO_PORT:-27017}:27017"
     volumes:
@@ -41,7 +41,7 @@ services:
 
   ollama:
     image: docker.io/ollama/ollama:0.40.12
-    # Localhost only, for the `pdm run` flow.
+    # Localhost only, for the `uv run poe` flow.
     ports:
       - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
@@ -54,7 +54,7 @@ services:
 
   qdrant:
     image: docker.io/qdrant/qdrant:v1.20.0
-    # Localhost only, for /dashboard and the `pdm run` flow.
+    # Localhost only, for /dashboard and the `uv run poe` flow.
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
     volumes:

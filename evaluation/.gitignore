@@ -1,8 +1,5 @@
-# pdm (PEP 582 mode) / Python tooling
-__pypackages__/
+# uv / Python tooling
 __pycache__/
-.pdm-python
-.pdm-build/
 .venv/
 dist/
 *.egg-info/
@@ -21,5 +18,5 @@ dist/
 htmlcov/
 
 # data/ holds the datasets, which are committed, and the local Eval Store, which is not:
-# `pdm run` writes runs and verdicts to data/eval-store/.
+# `uv run poe` writes runs and verdicts to data/eval-store/.
 data/eval-store/

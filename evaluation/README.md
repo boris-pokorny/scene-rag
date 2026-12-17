@@ -18,22 +18,23 @@ the run fails and nothing is stored.
 
 ## Setup
 
-pdm in PEP 582 mode (`use_venv = false`): packages land in `__pypackages__/`. The service has
-no runtime dependencies; `pdm install` brings only the dev tools.
+uv manages the project; `uv sync` creates `.venv/` and installs from `uv.lock`. The service has
+no runtime dependencies; `uv sync` brings only the dev tools. The commands below are poethepoet
+tasks (`[tool.poe.tasks]` in `pyproject.toml`), run with `uv run poe`.
 
 ```sh
-pdm install
-cp .env.example .env          # local settings, loaded by `pdm run`; ignored by git
+uv sync
+cp .env.example .env          # local settings, loaded by `uv run poe`; ignored by git
 ```
 
-It needs a running query-api (`pdm run query-api` in `../retrieval`, or Docker Compose).
+It needs a running query-api (`uv run poe query-api` in `../retrieval`, or Docker Compose).
 
 ## Run
 
 ```sh
-pdm run run-eval --dataset data/example/1.0.0.jsonl
-pdm run compare --candidate run-<id> --baseline run-<id>   # exit 0 passed, 3 failed
-pdm run compare --candidate run-<id>                       # first release: absolute rules only
+uv run poe run-eval --dataset data/example/1.0.0.jsonl
+uv run poe compare --candidate run-<id> --baseline run-<id>   # exit 0 passed, 3 failed
+uv run poe compare --candidate run-<id>                       # first release: absolute rules only
 ```
 
 All variables are prefixed `SCENE_RAG_EVALUATION_`; sample values are in `.env.example`.
@@ -132,10 +133,10 @@ apply.
 ## Develop
 
 ```sh
-pdm run lint        # ruff check + format check
-pdm run format
-pdm run typecheck   # mypy --strict
-pdm run test        # pytest with coverage (fail under 95 %)
+uv run poe lint        # ruff check + format check
+uv run poe format
+uv run poe typecheck   # mypy --strict
+uv run poe test        # pytest with coverage (fail under 95 %)
 ```
 
 One flat package serves both commands: `run` and `compare` are one-shot processes of one

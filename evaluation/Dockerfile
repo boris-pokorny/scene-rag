@@ -2,10 +2,11 @@
 # runtime dependencies, so the image holds only the project wheel; the datasets in data/ are
 # mounted, not baked in, so a dataset bump needs no rebuild.
 FROM python:3.14-slim AS builder
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/uv
 WORKDIR /build
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip wheel --no-deps --no-cache-dir --wheel-dir /wheels .
+RUN uv build --wheel --out-dir /wheels
 
 FROM python:3.14-slim
 COPY --from=builder /wheels/*.whl /tmp/

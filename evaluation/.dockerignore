@@ -1,6 +1,4 @@
-__pypackages__/
-.pdm-build/
-.pdm-python
+.venv/
 dist/
 data/
 tests/
