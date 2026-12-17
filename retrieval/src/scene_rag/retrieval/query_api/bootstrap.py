@@ -11,15 +11,17 @@ import contextlib
 import logging
 import os
 from collections.abc import Callable, Mapping
-from typing import Final, Literal
+from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI
 from mcp.server.mcpserver import MCPServer
-from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
-from scene_rag.retrieval.query_api import models, ollama_pull
+from scene_rag.retrieval.chassis.environment import optional_count, optional_number, require
+from scene_rag.retrieval.chassis.http_transport import Transport, UrllibTransport
+from scene_rag.retrieval.chassis.mongo import connect_mongo
+from scene_rag.retrieval.chassis.ollama_pull import ModelPullError, pull_model
+from scene_rag.retrieval.query_api import models
 from scene_rag.retrieval.query_api import settings as settings_module
 from scene_rag.retrieval.query_api.app import create_app
 from scene_rag.retrieval.query_api.caller import bind_caller, reset_caller
@@ -28,8 +30,7 @@ from scene_rag.retrieval.query_api.fingerprint import (
     FINGERPRINTED_MODULES,
     compute_query_config_id,
 )
-from scene_rag.retrieval.query_api.http_transport import Transport, UrllibTransport
-from scene_rag.retrieval.query_api.index_ledger import Document, MongoIndexLedger
+from scene_rag.retrieval.query_api.index_ledger import MongoIndexLedger
 from scene_rag.retrieval.query_api.mcp_server import create_mcp_server
 from scene_rag.retrieval.query_api.ollama import (
     OllamaAnswerGenerator,
@@ -57,10 +58,6 @@ from scene_rag.retrieval.query_api.settings import OllamaSettings, QuerySettings
 
 logger = logging.getLogger(__name__)
 
-# An operational guardrail, not a tunable: the connectivity check's patience.
-_SERVER_SELECTION_TIMEOUT_MS: Final = 2000
-
-type ClientFactory = Callable[..., MongoClient[Document]]
 type Server = Callable[[FastAPI, str, int], None]
 """Serves an application on a host and port until told to stop."""
 type StdioRunner = Callable[[MCPServer], None]
@@ -74,47 +71,6 @@ class NoRetiredFilter:
     def is_retired(self, asset_version: str) -> bool:
         """Return ``False``."""
         return False
-
-
-def _require(environ: Mapping[str, str], name: str, hint: str) -> str:
-    value = environ.get(name)
-    if not value:
-        raise RuntimeError(f"{name} is not set. {hint}")
-    return value
-
-
-def _number(environ: Mapping[str, str], name: str) -> float | None:
-    """Read an optional number; ``None`` when unset.
-
-    Raises:
-        ValueError: Naming the variable, when the value is not a number.
-    """
-    value = environ.get(name)
-    if not value:
-        return None
-    try:
-        return float(value)
-    except ValueError:
-        raise ValueError(f"{name} must be a number, not {value!r}") from None
-
-
-def _count(environ: Mapping[str, str], name: str, *, minimum: int) -> int | None:
-    """Read an optional whole number of at least ``minimum``; ``None`` when unset.
-
-    Raises:
-        ValueError: Naming the variable, when the value is not such a number.
-    """
-    value = environ.get(name)
-    if not value:
-        return None
-    message = f"{name} must be a whole number of at least {minimum}, not {value!r}"
-    try:
-        count = int(value)
-    except ValueError:
-        raise ValueError(message) from None
-    if count < minimum:
-        raise ValueError(message)
-    return count
 
 
 def _or_default(value: float | None, default: float) -> float:
@@ -140,11 +96,11 @@ def load_ollama_settings(environ: Mapping[str, str] | None = None) -> OllamaSett
         return OllamaSettings(
             url=env.get(settings_module.OLLAMA_URL_ENV) or settings_module.DEFAULT_OLLAMA_URL,
             timeout_seconds=_or_default(
-                _number(env, settings_module.OLLAMA_TIMEOUT_SECONDS_ENV),
+                optional_number(env, settings_module.OLLAMA_TIMEOUT_SECONDS_ENV),
                 settings_module.DEFAULT_OLLAMA_TIMEOUT_SECONDS,
             ),
             generator_timeout_seconds=_or_default(
-                _number(env, settings_module.GENERATOR_TIMEOUT_SECONDS_ENV),
+                optional_number(env, settings_module.GENERATOR_TIMEOUT_SECONDS_ENV),
                 settings_module.DEFAULT_GENERATOR_TIMEOUT_SECONDS,
             ),
         )
@@ -170,23 +126,23 @@ def load_settings(environ: Mapping[str, str] | None = None) -> QuerySettings:
     env = os.environ if environ is None else environ
     ollama = load_ollama_settings(env)
     try:
-        port = _count(env, settings_module.PORT_ENV, minimum=0)
+        port = optional_count(env, settings_module.PORT_ENV, minimum=0)
         allowed_hosts = _names(env, settings_module.ALLOWED_HOSTS_ENV)
         return QuerySettings(
-            chunk_store_uri=_require(
+            chunk_store_uri=require(
                 env,
                 settings_module.CHUNK_STORE_URI_ENV,
                 "Start MongoDB and point this at it, e.g. mongodb://localhost:27017.",
             ),
-            chunk_store_database=_require(
+            chunk_store_database=require(
                 env, settings_module.CHUNK_STORE_DATABASE_ENV, "Name the chunk store database."
             ),
-            search_index_url=_require(
+            search_index_url=require(
                 env,
                 settings_module.SEARCH_INDEX_URL_ENV,
                 "Start Qdrant and point this at it, e.g. http://localhost:6333.",
             ),
-            scene_api_url=_require(
+            scene_api_url=require(
                 env,
                 settings_module.SCENE_API_URL_ENV,
                 "Start the scene-api of extraction and point this at it, "
@@ -194,11 +150,11 @@ def load_settings(environ: Mapping[str, str] | None = None) -> QuerySettings:
             ),
             ollama=ollama,
             search_index_timeout_seconds=_or_default(
-                _number(env, settings_module.SEARCH_INDEX_TIMEOUT_SECONDS_ENV),
+                optional_number(env, settings_module.SEARCH_INDEX_TIMEOUT_SECONDS_ENV),
                 settings_module.DEFAULT_SEARCH_INDEX_TIMEOUT_SECONDS,
             ),
             scene_api_timeout_seconds=_or_default(
-                _number(env, settings_module.SCENE_API_TIMEOUT_SECONDS_ENV),
+                optional_number(env, settings_module.SCENE_API_TIMEOUT_SECONDS_ENV),
                 settings_module.DEFAULT_SCENE_API_TIMEOUT_SECONDS,
             ),
             host=env.get(settings_module.HOST_ENV) or settings_module.DEFAULT_HOST,
@@ -209,38 +165,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> QuerySettings:
         )
     except ValueError as exc:
         raise RuntimeError(f"invalid settings: {exc}") from exc
-
-
-def connect_mongo(
-    uri: str, *, redacted: str, client_factory: ClientFactory = MongoClient
-) -> MongoClient[Document]:
-    """Connect to a MongoDB and verify it answers.
-
-    Args:
-        uri: The connection string.
-        redacted: The connection string as it may appear in logs and errors.
-        client_factory: Builds the client from the connection string and keyword options;
-            `MongoClient` itself outside tests.
-
-    Returns:
-        A connected client; the caller owns it and closes it, e.g. with ``with``.
-
-    Raises:
-        RuntimeError: When the connection string is malformed or the server cannot be
-            reached.
-    """
-    try:
-        client = client_factory(
-            uri, tz_aware=True, serverSelectionTimeoutMS=_SERVER_SELECTION_TIMEOUT_MS
-        )
-        client.admin.command("ping")
-    except (PyMongoError, ValueError) as exc:  # pymongo raises ValueError for a bad port
-        raise RuntimeError(
-            f"Could not reach MongoDB at {redacted!r}: {exc}. Check that it is running and the "
-            "connection string is correct."
-        ) from exc
-    logger.info("connected to MongoDB at %s", redacted)
-    return client
 
 
 def connect_ollama(settings: OllamaSettings, transport: Transport | None = None) -> OllamaClient:
@@ -570,10 +494,8 @@ def pull_models(
     except ModelError:
         logger.info("pulling %s into Ollama at %s", name, settings.redacted_url)
         try:
-            ollama_pull.pull_model(
-                settings.url, name, UrllibTransport() if transport is None else transport
-            )
+            pull_model(settings.url, name, UrllibTransport() if transport is None else transport)
             model = ollama.resolve_model(name)
-        except ModelError as exc:
+        except (ModelError, ModelPullError) as exc:
             raise RuntimeError(str(exc)) from exc
     logger.info("model %s is available as %s", model.name, model.digest)

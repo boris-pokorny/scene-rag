@@ -71,6 +71,9 @@ All variables are prefixed `SCENE_RAG_RETRIEVAL_`; sample values are in `.env.ex
 `compose.yaml` at the repository root wires a complete instance: extraction (MongoDB,
 Ollama, its workers, `scene-api`), Qdrant, and this service's workers and `query-api`, built
 from `Dockerfile` here. A one-shot `ollama-pull-retrieval` job runs `pull-models` first.
+`Dockerfile` builds two images from the same `pdm.lock` export and project wheel: `worker`
+(the base dependencies only) runs the chunking and embedding workers, and `query-api` (the
+default target; the role's extra on top) runs the API and `ollama-pull-retrieval`.
 MongoDB, Ollama, Qdrant, scene-api and query-api are published on localhost only; query-api
 because nothing asserts the entitlements header yet, and scene-api because it does not filter by
 entitlement. `CHUNKING_WORKERS`, `EMBEDDING_WORKERS`,
@@ -213,3 +216,11 @@ Docstrings follow the Google style (ruff `D`), typing is strict (`ANN`, mypy str
 `tests/architecture/` enforces the import rules: no cross-step imports, nothing from
 `scene_rag.extraction`, the environment read only in `bootstrap.py`, pymongo, HTTP, FastAPI
 and the MCP SDK each confined to their modules, and no write verb in the query-api role.
+Deployment code the composition roots share lives in `src/scene_rag/retrieval/chassis/`:
+reading settings out of an environment mapping (`environment.py`), the MongoDB connectivity
+check (`mongo.py`), the worker loop with its backoff (`polling.py`), the concurrency policies
+(`dispatch.py`), the HTTP layer under every client (`http_transport.py`) and pulling a model
+into Ollama (`ollama_pull.py`). Each `bootstrap.py` hands it the variables it reads, and each
+client translates the transport's errors into its own package's. The chassis is a leaf: it
+imports no step or role, reads no environment itself, and confines pymongo to `mongo.py` and
+`urllib.request` to `http_transport.py`; none of it is fingerprinted.

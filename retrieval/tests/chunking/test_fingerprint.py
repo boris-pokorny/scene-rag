@@ -14,10 +14,8 @@ DEPLOYMENT_MODULES = (
     "settings.py",
     "chunk_store.py",
     "scene_api_client.py",
-    "http_transport.py",
     "scheduler.py",
     "service.py",
-    "dispatch.py",
     "protocols.py",
 )
 

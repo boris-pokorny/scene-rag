@@ -21,11 +21,11 @@ def compute_fingerprint(config: EmbeddingConfig, modules: Sequence[str], model_d
 
     Only the modules deciding what a vector and its entry contain are hashed, not the whole
     subpackage. Deployment code (`bootstrap`, `settings`, `chunk_reader`, `index_store`,
-    `qdrant_index`, `http_transport`, `ollama_pull`, `index_setup`), orchestration
-    (`scheduler`, `service`, `dispatch`, `report`) and the interfaces (`protocols`) are never
-    listed: a changed log message, error wording, timeout, batch size or worker count must
-    not imply re-embedding. The sources are read at runtime, which assumes the installed
-    files match the repository they were built from.
+    `qdrant_index`, `index_setup`), orchestration (`scheduler`, `service`, `report`) and the
+    interfaces (`protocols`) are never listed, nor is the chassis (the HTTP layer, model
+    pulls, dispatch) outside this subpackage: a changed log message, error wording, timeout,
+    batch size or worker count must not imply re-embedding. The sources are read at runtime,
+    which assumes the installed files match the repository they were built from.
 
     Args:
         config: The step's hyperparameters.

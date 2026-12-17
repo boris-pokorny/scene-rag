@@ -3,7 +3,8 @@
 `SceneApiClient` is the step's `SceneRecordReader`: it walks the paged listings and decodes
 the published documents (scene record, scene set summary, asset version) into the step's own
 views. The decoders are this service's copy of the published contract; `tests/contract/`
-pins them to sample documents. The HTTP layer lives in `http_transport`.
+pins them to sample documents. The HTTP layer lives in `chassis.http_transport`; its errors
+are translated here into `SceneApiError`.
 """
 
 import http
@@ -12,14 +13,31 @@ from datetime import datetime
 from typing import Any, Final
 from urllib.parse import quote, urlencode
 
+from scene_rag.retrieval.chassis.http_transport import (
+    HttpStatusError,
+    JsonTransport,
+    TransportError,
+)
 from scene_rag.retrieval.chunking import models
-from scene_rag.retrieval.chunking.http_transport import HttpStatusError, JsonTransport
 from scene_rag.retrieval.chunking.protocols import SceneApiError
 
 # JSON documents are untyped; `Any` is confined to this boundary.
 type Json = dict[str, Any]
 
 _PROBE_TIMEOUT_SECONDS: Final = 5.0
+
+
+class SceneApiHttpError(SceneApiError):
+    """The scene-api answered with an error status.
+
+    Attributes:
+        status: The HTTP status code.
+    """
+
+    def __init__(self, status: int, message: str) -> None:
+        """Keep the status beside the message naming it."""
+        super().__init__(message)
+        self.status = status
 
 
 def _check_schema_version(document: Json, what: str) -> None:
@@ -172,13 +190,27 @@ class SceneApiClient:
         self._transport = transport
         self._timeout = timeout_seconds
 
+    def _get(self, url: str, timeout: float) -> Json:
+        """``GET`` a JSON document, every transport failure as a `SceneApiError`.
+
+        Raises:
+            SceneApiHttpError: When the API answers an error status.
+            SceneApiError: When it cannot be reached or answers something unusable.
+        """
+        try:
+            return self._transport.exchange("GET", url, None, timeout)
+        except HttpStatusError as exc:
+            raise SceneApiHttpError(exc.status, str(exc)) from exc
+        except TransportError as exc:
+            raise SceneApiError(str(exc)) from exc
+
     def health(self) -> None:
         """Check that the API answers; the connectivity probe at startup.
 
         Raises:
             SceneApiError: When it does not, or reports anything but ``ok``.
         """
-        answer = self._transport.get(f"{self._base_url}/health", _PROBE_TIMEOUT_SECONDS)
+        answer = self._get(f"{self._base_url}/health", _PROBE_TIMEOUT_SECONDS)
         if answer.get("status") != "ok":
             raise SceneApiError(f"{self._base_url}/health reports {answer!r}")
 
@@ -191,7 +223,7 @@ class SceneApiClient:
         after: str | None = None
         while True:
             cursor = [] if after is None else [("after", after)]
-            page = self._transport.get(self._url(path, [*parameters, *cursor]), self._timeout)
+            page = self._get(self._url(path, [*parameters, *cursor]), self._timeout)
             items = page.get("items")
             if not isinstance(items, list):
                 raise SceneApiError(f"{path} answered no items list")
@@ -225,8 +257,8 @@ class SceneApiClient:
         """Return the asset version; see `SceneRecordReader.get_asset_version`."""
         url = self._url(f"/asset-versions/{quote(version, safe=':')}")
         try:
-            answer = self._transport.get(url, self._timeout)
-        except HttpStatusError as exc:
+            answer = self._get(url, self._timeout)
+        except SceneApiHttpError as exc:
             if exc.status == http.HTTPStatus.NOT_FOUND:
                 return None
             raise

@@ -7,9 +7,9 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher
 from scene_rag.retrieval.chunking import models
 from scene_rag.retrieval.chunking.config import ChunkingConfig
-from scene_rag.retrieval.chunking.dispatch import SerialDispatcher
 from scene_rag.retrieval.chunking.per_scene import PerSceneChunker
 from scene_rag.retrieval.chunking.protocols import (
     Chunker,

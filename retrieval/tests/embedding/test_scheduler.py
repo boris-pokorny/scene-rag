@@ -4,8 +4,8 @@ import logging
 
 import pytest
 
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.embedding.config import EmbeddingConfig, UpstreamConfig
-from scene_rag.retrieval.embedding.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.embedding.report import EmbeddingReport
 from scene_rag.retrieval.embedding.scheduler import Scheduler
 from tests.support.embedding_fakes import (

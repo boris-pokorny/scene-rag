@@ -3,17 +3,17 @@
 Ollama stands in for a model gateway: it names models by tag and reports the
 digest behind each tag, which is what the fingerprint pins. This module is fingerprinted, so it
 holds only what decides the vector: which endpoint is called, what it is sent, and what is put
-before the text. The HTTP layer lives in `http_transport`, outside the fingerprint.
+before the text. The HTTP layer lives in `chassis.http_transport`, outside the fingerprint.
 """
 
 import logging
 from collections.abc import Sequence
 from typing import Final
 
+from scene_rag.retrieval.chassis.http_transport import Json, JsonTransport, TransportError
 from scene_rag.retrieval.embedding import models
 from scene_rag.retrieval.embedding.config import EmbeddingConfig
 from scene_rag.retrieval.embedding.fingerprint import compute_fingerprint
-from scene_rag.retrieval.embedding.http_transport import Json, JsonTransport, TransportError
 from scene_rag.retrieval.embedding.protocols import ModelError
 
 logger = logging.getLogger(__name__)

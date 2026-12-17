@@ -3,17 +3,17 @@
 Ollama stands in for a model gateway: it names models by tag and reports the
 digest behind each tag, which the index record and the ``query_config`` id pin. This module
 is part of the ``query_config`` id, so it holds only what decides a vector or an answer:
-which endpoint is called and what it is sent. The HTTP layer lives in `http_transport`,
-pulling a model in `ollama_pull`, both outside the id.
+which endpoint is called and what it is sent. The HTTP layer lives in `chassis.http_transport`,
+pulling a model in `chassis.ollama_pull`, both outside the id.
 """
 
 import logging
 from collections.abc import Mapping, Sequence
 from typing import Final
 
+from scene_rag.retrieval.chassis.http_transport import Json, JsonTransport, TransportError
 from scene_rag.retrieval.query_api import models
 from scene_rag.retrieval.query_api.config import GeneratorConfig
-from scene_rag.retrieval.query_api.http_transport import Json, JsonTransport, TransportError
 from scene_rag.retrieval.query_api.protocols import ModelError
 
 logger = logging.getLogger(__name__)

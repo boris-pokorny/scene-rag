@@ -4,8 +4,8 @@ from typing import Any
 
 import pytest
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError
 from scene_rag.retrieval.embedding import models
-from scene_rag.retrieval.embedding.http_transport import HttpStatusError
 from scene_rag.retrieval.embedding.protocols import IndexMismatchError, SearchIndexError
 from scene_rag.retrieval.embedding.qdrant_index import (
     PAYLOAD_INDEXES,

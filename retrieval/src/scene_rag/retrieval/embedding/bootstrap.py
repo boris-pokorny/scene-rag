@@ -12,17 +12,18 @@ import os
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from typing import Final
 
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 
-from scene_rag.retrieval.embedding import ollama_pull
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher, make_dispatcher
+from scene_rag.retrieval.chassis.environment import optional_count, optional_number, require
+from scene_rag.retrieval.chassis.http_transport import JsonTransport, UrllibTransport
+from scene_rag.retrieval.chassis.mongo import connect_mongo
+from scene_rag.retrieval.chassis.ollama_pull import ModelPullError, pull_model
+from scene_rag.retrieval.chassis.polling import poll_forever
 from scene_rag.retrieval.embedding import settings as settings_module
 from scene_rag.retrieval.embedding.chunk_reader import Document, MongoChunkReader
 from scene_rag.retrieval.embedding.config import EmbeddingConfig
-from scene_rag.retrieval.embedding.dispatch import SerialDispatcher, ThreadDispatcher
-from scene_rag.retrieval.embedding.http_transport import JsonTransport, UrllibTransport
 from scene_rag.retrieval.embedding.index_setup import prepare_index
 from scene_rag.retrieval.embedding.index_store import MongoIndexStore
 from scene_rag.retrieval.embedding.models import truncate_to_millisecond
@@ -41,14 +42,6 @@ from scene_rag.retrieval.embedding.settings import EmbeddingSettings, OllamaSett
 
 logger = logging.getLogger(__name__)
 
-# Operational guardrails, not tunables: the connectivity check's patience, and the longest
-# pause between retries once passes keep failing.
-_SERVER_SELECTION_TIMEOUT_MS: Final = 2000
-_MAX_BACKOFF_SECONDS: Final = 300.0
-_MAX_BACKOFF_DOUBLINGS: Final = 32  # 2**32 s is past any cap; higher would overflow
-
-type ClientFactory = Callable[..., MongoClient[Document]]
-
 
 class SystemClock:
     """`Clock` over the system time, truncated to the millisecond the stores keep."""
@@ -56,47 +49,6 @@ class SystemClock:
     def now(self) -> datetime:
         """Return the current UTC time at millisecond precision."""
         return truncate_to_millisecond(datetime.now(UTC))
-
-
-def _require(environ: Mapping[str, str], name: str, hint: str) -> str:
-    value = environ.get(name)
-    if not value:
-        raise RuntimeError(f"{name} is not set. {hint}")
-    return value
-
-
-def _number(environ: Mapping[str, str], name: str) -> float | None:
-    """Read an optional number; ``None`` when unset.
-
-    Raises:
-        ValueError: Naming the variable, when the value is not a number.
-    """
-    value = environ.get(name)
-    if not value:
-        return None
-    try:
-        return float(value)
-    except ValueError:
-        raise ValueError(f"{name} must be a number, not {value!r}") from None
-
-
-def _count(environ: Mapping[str, str], name: str, *, minimum: int) -> int | None:
-    """Read an optional whole number of at least ``minimum``; ``None`` when unset.
-
-    Raises:
-        ValueError: Naming the variable, when the value is not such a number.
-    """
-    value = environ.get(name)
-    if not value:
-        return None
-    message = f"{name} must be a whole number of at least {minimum}, not {value!r}"
-    try:
-        count = int(value)
-    except ValueError:
-        raise ValueError(message) from None
-    if count < minimum:
-        raise ValueError(message)
-    return count
 
 
 def load_ollama_settings(environ: Mapping[str, str] | None = None) -> OllamaSettings:
@@ -107,7 +59,7 @@ def load_ollama_settings(environ: Mapping[str, str] | None = None) -> OllamaSett
     """
     env = os.environ if environ is None else environ
     try:
-        timeout = _number(env, settings_module.OLLAMA_TIMEOUT_SECONDS_ENV)
+        timeout = optional_number(env, settings_module.OLLAMA_TIMEOUT_SECONDS_ENV)
         return OllamaSettings(
             url=env.get(settings_module.OLLAMA_URL_ENV) or settings_module.DEFAULT_OLLAMA_URL,
             timeout_seconds=(
@@ -136,20 +88,20 @@ def load_settings(environ: Mapping[str, str] | None = None) -> EmbeddingSettings
     env = os.environ if environ is None else environ
     ollama = load_ollama_settings(env)
     try:
-        timeout = _number(env, settings_module.SEARCH_INDEX_TIMEOUT_SECONDS_ENV)
-        poll_interval = _number(env, settings_module.POLL_INTERVAL_SECONDS_ENV)
-        batch_size = _count(env, settings_module.BATCH_SIZE_ENV, minimum=1)
-        workers = _count(env, settings_module.WORKERS_ENV, minimum=1)
+        timeout = optional_number(env, settings_module.SEARCH_INDEX_TIMEOUT_SECONDS_ENV)
+        poll_interval = optional_number(env, settings_module.POLL_INTERVAL_SECONDS_ENV)
+        batch_size = optional_count(env, settings_module.BATCH_SIZE_ENV, minimum=1)
+        workers = optional_count(env, settings_module.WORKERS_ENV, minimum=1)
         return EmbeddingSettings(
-            chunk_store_uri=_require(
+            chunk_store_uri=require(
                 env,
                 settings_module.CHUNK_STORE_URI_ENV,
                 "Start MongoDB and point this at it, e.g. mongodb://localhost:27017.",
             ),
-            chunk_store_database=_require(
+            chunk_store_database=require(
                 env, settings_module.CHUNK_STORE_DATABASE_ENV, "Name the chunk store database."
             ),
-            search_index_url=_require(
+            search_index_url=require(
                 env,
                 settings_module.SEARCH_INDEX_URL_ENV,
                 "Start Qdrant and point this at it, e.g. http://localhost:6333.",
@@ -164,38 +116,6 @@ def load_settings(environ: Mapping[str, str] | None = None) -> EmbeddingSettings
         )
     except ValueError as exc:
         raise RuntimeError(f"invalid settings: {exc}") from exc
-
-
-def connect_mongo(
-    uri: str, *, redacted: str, client_factory: ClientFactory = MongoClient
-) -> MongoClient[Document]:
-    """Connect to a MongoDB and verify it answers.
-
-    Args:
-        uri: The connection string.
-        redacted: The connection string as it may appear in logs and errors.
-        client_factory: Builds the client from the connection string and keyword options;
-            `MongoClient` itself outside tests.
-
-    Returns:
-        A connected client; the caller owns it and closes it, e.g. with ``with``.
-
-    Raises:
-        RuntimeError: When the connection string is malformed or the server cannot be
-            reached.
-    """
-    try:
-        client = client_factory(
-            uri, tz_aware=True, serverSelectionTimeoutMS=_SERVER_SELECTION_TIMEOUT_MS
-        )
-        client.admin.command("ping")
-    except (PyMongoError, ValueError) as exc:  # pymongo raises ValueError for a bad port
-        raise RuntimeError(
-            f"Could not reach MongoDB at {redacted!r}: {exc}. Check that it is running and the "
-            "connection string is correct."
-        ) from exc
-    logger.info("connected to MongoDB at %s", redacted)
-    return client
 
 
 def connect_ollama(
@@ -340,31 +260,6 @@ def create_scheduler(
     )
 
 
-def make_dispatcher(workers: int, stack: contextlib.ExitStack, *, name: str) -> Dispatcher:
-    """Return the concurrency policy for ``workers``: serial for one, a thread pool above.
-
-    A pool is registered on ``stack``, so it drains before the stack's stores close.
-
-    Args:
-        workers: Calls in flight at once.
-        stack: Owner of the pool's lifetime.
-        name: Prefix of the pool's thread names, for logs and tracebacks.
-    """
-    if workers == 1:
-        return SerialDispatcher()
-    return stack.enter_context(ThreadDispatcher(workers, thread_name_prefix=name))
-
-
-def _backoff_seconds(interval: float, failures: int) -> float:
-    """Pause after ``failures`` consecutive failed passes: doubling from the interval, capped.
-
-    The exponent is capped too: ``2.0 ** 1024`` overflows, and a worker that has retried for
-    days must keep retrying rather than die.
-    """
-    cap = max(interval, _MAX_BACKOFF_SECONDS)
-    return min(interval * 2.0 ** min(failures, _MAX_BACKOFF_DOUBLINGS), cap)
-
-
 def pull_models(
     *,
     environ: Mapping[str, str] | None = None,
@@ -395,11 +290,9 @@ def pull_models(
     except ModelError:
         logger.info("pulling %s into Ollama at %s", name, settings.redacted_url)
         try:
-            ollama_pull.pull_model(
-                settings.url, name, UrllibTransport() if transport is None else transport
-            )
+            pull_model(settings.url, name, UrllibTransport() if transport is None else transport)
             model = ollama.resolve_model(name)
-        except ModelError as exc:
+        except (ModelError, ModelPullError) as exc:
             raise RuntimeError(str(exc)) from exc
     logger.info("model %s is available as %s", model.name, model.digest)
 
@@ -459,15 +352,6 @@ def run_worker(*, once: bool, sleep: Callable[[float], None] = time.sleep) -> No
             scheduler.run_once()
             return
         assert interval is not None  # checked above, before connecting
-        failures = 0
-        while True:
-            try:
-                scheduler.run_once()
-            except Exception:
-                pause = _backoff_seconds(interval, failures)
-                failures += 1
-                logger.exception("embedding pass failed; retrying in %.1f s", pause)
-            else:
-                pause = interval
-                failures = 0
-            sleep(pause)
+        poll_forever(
+            scheduler.run_once, interval=interval, step="embedding", sleep=sleep, log=logger
+        )

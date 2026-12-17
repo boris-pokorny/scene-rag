@@ -21,11 +21,8 @@ DEPLOYMENT_MODULES = (
     "index_store.py",
     "index_setup.py",
     "qdrant_index.py",
-    "http_transport.py",
-    "ollama_pull.py",
     "scheduler.py",
     "service.py",
-    "dispatch.py",
     "report.py",
     "protocols.py",
 )

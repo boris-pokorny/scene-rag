@@ -3,7 +3,7 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scene_rag.retrieval.chunking.dispatch import ThreadDispatcher
+from scene_rag.retrieval.chassis.dispatch import ThreadDispatcher
 from scene_rag.retrieval.chunking.report import ChunkingReport
 from tests.support.chunking_fakes import (
     DESCRIPTION_FP,

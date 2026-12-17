@@ -1,7 +1,6 @@
 """The composition root: settings, connections, index selection and checks, the entry points."""
 
 import logging
-from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any, cast
 
@@ -10,8 +9,8 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver import MCPServer
-from pymongo.errors import ServerSelectionTimeoutError
 
+from scene_rag.retrieval.chassis.mongo import ClientFactory
 from scene_rag.retrieval.query_api import bootstrap, settings
 from scene_rag.retrieval.query_api.caller import current_caller
 from scene_rag.retrieval.query_api.config import (
@@ -133,38 +132,6 @@ class TestGivenEnvironment:
 
 class TestGivenBackends:
     """Connection checks over scripted transports and a fake Mongo client factory."""
-
-    def test_when_mongo_answers_then_client_returned(self) -> None:
-        calls: list[tuple[str, Mapping[str, object]]] = []
-
-        class Client:
-            def __init__(self, uri: str, **options: object) -> None:
-                calls.append((uri, options))
-                self.admin = self
-
-            def command(self, name: str) -> None:
-                return None
-
-        client = bootstrap.connect_mongo(
-            "mongodb://u:p@h", redacted="mongodb://***@h", client_factory=factory(Client)
-        )
-
-        assert isinstance(client, Client)
-        assert calls == [("mongodb://u:p@h", {"tz_aware": True, "serverSelectionTimeoutMS": 2000})]
-
-    def test_when_mongo_silent_then_runtime_error_redacted(self) -> None:
-        class Client:
-            def __init__(self, uri: str, **options: object) -> None:
-                self.admin = self
-
-            def command(self, name: str) -> None:
-                raise ServerSelectionTimeoutError("no route")
-
-        with pytest.raises(RuntimeError, match="mongodb://\\*\\*\\*@h") as exc_info:
-            bootstrap.connect_mongo(
-                "mongodb://u:p@h", redacted="mongodb://***@h", client_factory=factory(Client)
-            )
-        assert "u:p" not in str(exc_info.value)
 
     def test_when_ollama_answers_then_client_with_both_timeouts(self) -> None:
         ollama = bootstrap.connect_ollama(
@@ -460,9 +427,9 @@ class TestGivenEntryPoints:
             bootstrap.pull_models(environ={}, transport=fake)
 
 
-def factory(client: type[object]) -> bootstrap.ClientFactory:
+def factory(client: type[object]) -> ClientFactory:
     """A stub class in `MongoClient`'s place: the bootstrap only pings and subscripts it."""
-    return cast("bootstrap.ClientFactory", client)
+    return cast("ClientFactory", client)
 
 
 class _Collection:

@@ -10,13 +10,13 @@ there is no ``PUT`` or ``DELETE`` here.
 from collections.abc import Sequence
 from typing import Any, Final
 
-from scene_rag.retrieval.query_api import models
-from scene_rag.retrieval.query_api.http_transport import (
+from scene_rag.retrieval.chassis.http_transport import (
     HttpStatusError,
     Json,
     JsonTransport,
     TransportError,
 )
+from scene_rag.retrieval.query_api import models
 from scene_rag.retrieval.query_api.protocols import IndexUnavailableError
 
 _PROBE_TIMEOUT_SECONDS: Final = 5.0

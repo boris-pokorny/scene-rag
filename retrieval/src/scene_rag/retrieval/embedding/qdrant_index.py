@@ -11,13 +11,13 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from scene_rag.retrieval.embedding import models
-from scene_rag.retrieval.embedding.http_transport import (
+from scene_rag.retrieval.chassis.http_transport import (
     HttpStatusError,
     Json,
     JsonTransport,
     TransportError,
 )
+from scene_rag.retrieval.embedding import models
 from scene_rag.retrieval.embedding.protocols import IndexMismatchError, SearchIndexError
 
 logger = logging.getLogger(__name__)

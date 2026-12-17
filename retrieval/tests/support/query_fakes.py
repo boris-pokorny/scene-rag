@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError, Json, TransportError
 from scene_rag.retrieval.query_api import models
 from scene_rag.retrieval.query_api.config import QueryConfig
-from scene_rag.retrieval.query_api.http_transport import HttpStatusError, Json, TransportError
 from scene_rag.retrieval.query_api.prompt import PromptBuilder
 from scene_rag.retrieval.query_api.protocols import (
     AnswerGenerator,

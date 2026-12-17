@@ -9,8 +9,8 @@ import http
 from typing import Final
 from urllib.parse import quote
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError, Transport, TransportError
 from scene_rag.retrieval.query_api import models
-from scene_rag.retrieval.query_api.http_transport import HttpStatusError, Transport, TransportError
 from scene_rag.retrieval.query_api.protocols import Json, SceneApiError
 
 _PROBE_TIMEOUT_SECONDS: Final = 5.0

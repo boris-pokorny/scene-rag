@@ -8,10 +8,10 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError, Json, TransportError
 from scene_rag.retrieval.embedding import models
 from scene_rag.retrieval.embedding.config import EmbeddingConfig
-from scene_rag.retrieval.embedding.dispatch import SerialDispatcher
-from scene_rag.retrieval.embedding.http_transport import HttpStatusError, Json, TransportError
 from scene_rag.retrieval.embedding.index_setup import prepare_index
 from scene_rag.retrieval.embedding.protocols import (
     Dispatcher,

@@ -9,10 +9,10 @@ from typing import Any
 
 import pytest
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError, UrllibTransport
 from scene_rag.retrieval.embedding import models as embedding_models
 from scene_rag.retrieval.embedding.qdrant_index import QdrantSearchIndex, entry_to_payload
 from scene_rag.retrieval.query_api import models
-from scene_rag.retrieval.query_api.http_transport import HttpStatusError, UrllibTransport
 from scene_rag.retrieval.query_api.protocols import IndexUnavailableError, SearchIndexReader
 from scene_rag.retrieval.query_api.search_index import (
     QdrantSearchReader,

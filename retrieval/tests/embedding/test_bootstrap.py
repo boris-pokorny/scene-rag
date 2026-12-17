@@ -1,4 +1,3 @@
-import contextlib
 import logging
 from collections.abc import Callable
 from datetime import UTC
@@ -8,10 +7,10 @@ import pytest
 from pymongo import MongoClient
 from pymongo.errors import ServerSelectionTimeoutError
 
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.embedding import bootstrap, models, settings
 from scene_rag.retrieval.embedding.chunk_reader import Document
 from scene_rag.retrieval.embedding.config import EmbeddingConfig, ModelConfig
-from scene_rag.retrieval.embedding.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.embedding.ollama_embedding import OllamaClient, OllamaEmbeddingModel
 from scene_rag.retrieval.embedding.protocols import Dispatcher, EmbeddingModel, SearchIndex
 from scene_rag.retrieval.embedding.qdrant_index import QdrantSearchIndex
@@ -232,25 +231,6 @@ class TestGivenSystemClock:
         now = bootstrap.SystemClock().now()
         assert now.tzinfo is UTC
         assert now.microsecond % 1000 == 0
-
-
-class TestGivenMakeDispatcher:
-    """The policy chosen for a worker count, and who closes it."""
-
-    def test_when_one_worker_then_serial_and_nothing_to_close(self) -> None:
-        with contextlib.ExitStack() as stack:
-            dispatcher = bootstrap.make_dispatcher(1, stack, name="test")
-
-        assert isinstance(dispatcher, SerialDispatcher)
-
-    def test_when_several_workers_then_pool_drained_when_stack_closes(self) -> None:
-        with contextlib.ExitStack() as stack:
-            dispatcher = bootstrap.make_dispatcher(3, stack, name="test")
-            assert isinstance(dispatcher, ThreadDispatcher) and dispatcher.workers == 3
-            assert list(dispatcher.map(abs, [-1])) == [1]
-
-        with pytest.raises(RuntimeError, match="shutdown"):
-            list(dispatcher.map(abs, [-1]))
 
 
 class TestGivenBackends:
@@ -493,11 +473,6 @@ class TestGivenWorkerLoop:
 
         assert slept == [200.0, 300.0, 300.0]
 
-    def test_when_failures_outnumber_doublings_then_still_capped(self) -> None:
-        """``2.0 ** 1024`` overflows; days of retries must not kill the worker."""
-        assert bootstrap._backoff_seconds(30.0, 5000) == 300.0
-        assert bootstrap._backoff_seconds(30.0, 1) == 60.0
-
     def test_when_backend_unavailable_then_error_after_store_checked_and_closed(
         self, wire: Wire, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -523,35 +498,6 @@ class TestGivenWorkerLoop:
             bootstrap.run_worker(once=False)
 
         assert scheduler.passes == 0 and clients == []
-
-
-class TestGivenUnreachableServer:
-    """A connection string naming a server that refuses the connectivity check."""
-
-    def test_when_connecting_then_runtime_error_without_password(self) -> None:
-        created: list[FakeMongoClient] = []
-
-        def refusing(uri: str, **options: object) -> FakeMongoClient:
-            created.append(FakeMongoClient(uri, refuse=True, **options))
-            return created[-1]
-
-        with pytest.raises(RuntimeError, match="Could not reach MongoDB") as exc_info:
-            bootstrap.connect_mongo(
-                "mongodb://app:s3cret@127.0.0.1:1",
-                redacted="mongodb://***@127.0.0.1:1",
-                client_factory=cast("bootstrap.ClientFactory", refusing),
-            )
-
-        assert "s3cret" not in str(exc_info.value)
-        assert "mongodb://***@127.0.0.1:1" in str(exc_info.value)
-        (client,) = created
-        assert client.options == {"tz_aware": True, "serverSelectionTimeoutMS": 2000}
-
-    def test_when_uri_malformed_then_runtime_error(self) -> None:
-        with pytest.raises(RuntimeError, match="Could not reach MongoDB"):
-            bootstrap.connect_mongo(
-                "mongodb://127.0.0.1:notaport", redacted="mongodb://127.0.0.1:notaport"
-            )
 
 
 class TestGivenRealWiring:

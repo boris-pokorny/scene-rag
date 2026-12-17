@@ -15,14 +15,19 @@ logger = logging.getLogger(__name__)
 # Operational guardrail, not a tunable: the longest pause between retries once passes keep
 # failing.
 MAX_BACKOFF_SECONDS: Final = 300.0
+# 2.0 ** 1024 overflows; 2 ** 32 seconds is past any cap, so capping the exponent there
+# changes no pause a worker can take.
+MAX_BACKOFF_DOUBLINGS: Final = 32
 
 
 def backoff_seconds(interval: float, failures: int) -> float:
     """Pause after ``failures`` consecutive failed passes: doubling from the interval, capped.
 
-    An interval longer than the cap is never shortened.
+    An interval longer than the cap is never shortened. The exponent is capped too, so a
+    worker that has retried for days keeps retrying rather than dying of an overflow.
     """
-    return min(interval * 2.0**failures, max(interval, MAX_BACKOFF_SECONDS))
+    doublings = min(failures, MAX_BACKOFF_DOUBLINGS)
+    return min(interval * 2.0**doublings, max(interval, MAX_BACKOFF_SECONDS))
 
 
 def poll_forever(

@@ -10,8 +10,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Per-step and per-role extras, as in extraction: the image installs them all, a process imports
-# only its own. Chunking needs nothing beyond the base dependencies; embedding reaches Ollama
+# Per-step and per-role extras, as in extraction: an image installs the extras of the roles it
+# runs (see Dockerfile), a process imports only its own. Chunking needs nothing beyond the base dependencies; embedding reaches Ollama
 # and Qdrant over HTTP with the standard library, so its extra is empty too. The query-api
 # role needs its HTTP framework and the MCP SDK.
 embedding = []

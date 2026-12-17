@@ -24,8 +24,6 @@ DEPLOYMENT_MODULES = (
     "index_ledger.py",
     "search_index.py",
     "scene_api_client.py",
-    "http_transport.py",
-    "ollama_pull.py",
     "caller.py",
     "encoding.py",
     "app.py",

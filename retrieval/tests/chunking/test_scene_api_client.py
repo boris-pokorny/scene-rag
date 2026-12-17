@@ -8,11 +8,12 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError, TransportError
 from scene_rag.retrieval.chunking import models
-from scene_rag.retrieval.chunking.http_transport import HttpStatusError
 from scene_rag.retrieval.chunking.protocols import SceneApiError
 from scene_rag.retrieval.chunking.scene_api_client import (
     SceneApiClient,
+    SceneApiHttpError,
     asset_version_from_json,
     scene_record_from_json,
     summary_from_json,
@@ -44,7 +45,8 @@ class ScriptedTransport:
         self.script = dict(script)
         self.requests: list[tuple[str, dict[str, list[str]], float]] = []
 
-    def get(self, url: str, timeout: float) -> Json:
+    def exchange(self, method: str, url: str, payload: Json | None, timeout: float) -> Json:
+        assert (method, payload) == ("GET", None)
         parts = urlsplit(url)
         query: dict[str, list[str]] = {}
         for key, value in parse_qsl(parts.query):
@@ -127,8 +129,10 @@ class TestGivenListings:
     def test_when_scene_set_gone_then_error_propagates(self) -> None:
         api, _ = client({})
 
-        with pytest.raises(HttpStatusError, match="404"):
+        with pytest.raises(SceneApiHttpError, match="404") as exc_info:
             api.list_scene_records("sha256:00", [])
+
+        assert exc_info.value.status == 404
 
     @pytest.mark.parametrize(
         "page, message",
@@ -159,7 +163,13 @@ class TestGivenAssetVersions:
     def test_when_server_fails_then_error_propagates(self) -> None:
         api, _ = client({"/asset-versions/sha256:ab": HttpStatusError(500, "u", "boom")})
 
-        with pytest.raises(HttpStatusError, match="500"):
+        with pytest.raises(SceneApiHttpError, match="500"):
+            api.get_asset_version("sha256:ab")
+
+    def test_when_unreachable_then_scene_api_error(self) -> None:
+        api, _ = client({"/asset-versions/sha256:ab": TransportError("could not reach u")})
+
+        with pytest.raises(SceneApiError, match="could not reach"):
             api.get_asset_version("sha256:ab")
 
 

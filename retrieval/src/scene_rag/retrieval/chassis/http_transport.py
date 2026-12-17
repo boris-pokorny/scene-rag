@@ -1,9 +1,9 @@
-"""HTTP layer under the Ollama, Search Index and scene-api clients: the only module speaking HTTP.
+"""HTTP layer under every client of the service: the only module speaking HTTP.
 
-Deployment code, deliberately outside the ``query_config`` id: how a request is sent, how
-long it waits and how a failure is worded change nothing about what is retrieved or
-answered. The transport knows no backend: its errors are translated by each client into its
-own.
+Deployment code, never fingerprinted: how a request is sent, how long it waits and how a
+failure is worded change nothing about what a chunk or a vector contains, or what is
+retrieved or answered. The transport knows no backend: each client translates its errors
+into its own (`SceneApiError`, `ModelError`, `SearchIndexError`).
 """
 
 import http.client
@@ -61,7 +61,7 @@ class BytesTransport(Protocol):
 
 
 class Transport(JsonTransport, BytesTransport, Protocol):
-    """Both: what the scene-api client needs."""
+    """Both: what the query-api role's scene-api client needs."""
 
 
 def _detail_of(error: urllib.error.HTTPError) -> str:

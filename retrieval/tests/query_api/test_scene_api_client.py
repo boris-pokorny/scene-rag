@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
+from scene_rag.retrieval.chassis.http_transport import HttpStatusError
 from scene_rag.retrieval.query_api import models
-from scene_rag.retrieval.query_api.http_transport import HttpStatusError
 from scene_rag.retrieval.query_api.protocols import SceneApiError
 from scene_rag.retrieval.query_api.scene_api_client import SceneApiClient
 from tests.support.query_fakes import FakeTransport

@@ -4,9 +4,9 @@ import logging
 
 import pytest
 
+from scene_rag.retrieval.chassis.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.chunking import models
 from scene_rag.retrieval.chunking.config import ChunkingConfig, UpstreamConfig
-from scene_rag.retrieval.chunking.dispatch import SerialDispatcher, ThreadDispatcher
 from scene_rag.retrieval.chunking.protocols import VersionRetiredError
 from scene_rag.retrieval.chunking.report import ChunkingReport
 from scene_rag.retrieval.chunking.scheduler import Scheduler

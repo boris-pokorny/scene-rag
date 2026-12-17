@@ -60,6 +60,10 @@ class TestGivenBackoff:
     def test_when_interval_above_cap_then_interval_kept(self) -> None:
         assert backoff_seconds(400.0, 5) == 400.0
 
+    def test_when_failures_outnumber_doublings_then_still_capped(self) -> None:
+        """``2.0 ** 1024`` overflows; days of retries must not kill the worker."""
+        assert backoff_seconds(30.0, 5000) == MAX_BACKOFF_SECONDS
+
     @given(st.floats(0.01, 1000.0), st.integers(0, 60))
     def test_when_any_then_between_interval_and_larger_of_interval_and_cap(
         self, interval: float, failures: int

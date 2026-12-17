@@ -7,9 +7,9 @@ import pytest
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
+from scene_rag.retrieval.chassis.http_transport import TransportError, UrllibTransport
 from scene_rag.retrieval.chunking.chunk_store import Document
 from scene_rag.retrieval.chunking.settings import CHUNK_STORE_URI_ENV
-from scene_rag.retrieval.embedding.http_transport import TransportError, UrllibTransport
 from scene_rag.retrieval.embedding.protocols import SearchIndexError
 from scene_rag.retrieval.embedding.qdrant_index import QdrantSearchIndex
 from scene_rag.retrieval.embedding.settings import SEARCH_INDEX_URL_ENV

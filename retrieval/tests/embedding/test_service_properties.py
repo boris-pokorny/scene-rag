@@ -3,7 +3,7 @@
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from scene_rag.retrieval.embedding.dispatch import ThreadDispatcher
+from scene_rag.retrieval.chassis.dispatch import ThreadDispatcher
 from scene_rag.retrieval.embedding.report import EmbeddingReport
 from tests.support.embedding_fakes import (
     make_chunk_set_view,
