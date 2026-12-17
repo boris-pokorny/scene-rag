@@ -10,7 +10,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Per-step extras: the image installs them all, a role process imports only its step's.
+# Per-step extras: an image installs the extras of the roles it runs (see Dockerfile), a role
+# process imports only its step's.
 segmentation = [
     "scenedetect>=0.7.1",
     "opencv-python-headless>=4.10",
