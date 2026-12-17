@@ -103,7 +103,7 @@ class TestGivenStepExtras:
         monkeypatch.setitem(sys.modules, f"scene_rag.extraction.{step}.bootstrap", None)
         monkeypatch.delattr(package, "bootstrap", raising=False)
 
-        with pytest.raises(RuntimeError, match=f"pdm install -G {step}"):
+        with pytest.raises(RuntimeError, match=f"uv sync --extra {step}"):
             cli.STEPS[step](once=True)
 
     @pytest.mark.parametrize(
@@ -117,5 +117,5 @@ class TestGivenStepExtras:
         monkeypatch.setitem(sys.modules, f"scene_rag.extraction.{package}.bootstrap", None)
         monkeypatch.delattr(module, "bootstrap", raising=False)
 
-        with pytest.raises(RuntimeError, match=f"pdm install -G {extra}"):
+        with pytest.raises(RuntimeError, match=f"uv sync --extra {extra}"):
             cli.ROLES[role](cli.build_parser().parse_args([role]))

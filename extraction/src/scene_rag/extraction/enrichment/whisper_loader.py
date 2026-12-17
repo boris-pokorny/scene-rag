@@ -70,7 +70,7 @@ def load_transcriber(
     except ImportError as exc:
         raise RuntimeError(
             f"faster-whisper cannot be imported: {exc}. Install the enrichment extra with "
-            "`pdm install -G enrichment`."
+            "`uv sync --extra enrichment`."
         ) from exc
     try:
         snapshot = Path(

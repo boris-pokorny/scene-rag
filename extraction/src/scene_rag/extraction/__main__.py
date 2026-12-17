@@ -28,7 +28,7 @@ def _segmentation(*, once: bool) -> None:
     except ImportError as exc:
         raise RuntimeError(
             f"The segmentation step cannot be imported: {exc}. "
-            "Install its extra with `pdm install -G segmentation`."
+            "Install its extra with `uv sync --extra segmentation`."
         ) from exc
     bootstrap.run_worker(once=once)
 
@@ -40,7 +40,7 @@ def _enrichment(*, once: bool) -> None:
     except ImportError as exc:
         raise RuntimeError(
             f"The enrichment step cannot be imported: {exc}. "
-            "Install its extra with `pdm install -G enrichment`."
+            "Install its extra with `uv sync --extra enrichment`."
         ) from exc
     bootstrap.run_worker(once=once)
 
@@ -65,7 +65,7 @@ def _scene_api(args: argparse.Namespace) -> None:
     except ImportError as exc:
         raise RuntimeError(
             f"The scene-api role cannot be imported: {exc}. "
-            "Install its extra with `pdm install -G scene-api`."
+            "Install its extra with `uv sync --extra scene-api`."
         ) from exc
     bootstrap.run_server()
 
@@ -77,7 +77,7 @@ def _pull_models(args: argparse.Namespace) -> None:
     except ImportError as exc:
         raise RuntimeError(
             f"The pull-models role cannot be imported: {exc}. "
-            "Install the enrichment extra with `pdm install -G enrichment`."
+            "Install the enrichment extra with `uv sync --extra enrichment`."
         ) from exc
     bootstrap.pull_models()
 

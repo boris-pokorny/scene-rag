@@ -19,11 +19,11 @@ and the `scene-api` role. Implemented so far:
 
 ## Setup
 
-pdm in PEP 582 mode (`pdm.toml` sets `use_venv = false`); packages land in `__pypackages__/`,
-no virtualenv is created.
+uv manages the project; `uv sync` creates `.venv/` and installs from `uv.lock`. The commands
+below are poethepoet tasks (`[tool.poe.tasks]` in `pyproject.toml`), run with `uv run poe`.
 
 ```sh
-pdm install -G segmentation -G enrichment -G scene-api   # PySceneDetect and OpenCV for step 2, faster-whisper for step 3, FastAPI and uvicorn for the API role
+uv sync --extra segmentation --extra enrichment --extra scene-api   # PySceneDetect and OpenCV for step 2, faster-whisper for step 3, FastAPI and uvicorn for the API role
 cp .env.example .env                        # local settings; .env is ignored by git
 ```
 
@@ -41,7 +41,7 @@ in-process and is downloaded on first use into the Hugging Face cache (or
 
 ```sh
 docker run -d --name scene-rag-ollama -p 11434:11434 -v scene-rag-ollama:/root/.ollama docker.io/ollama/ollama
-pdm run pull-models                         # pulls the model EnrichmentConfig names; a no-op once it is there
+uv run poe pull-models                      # pulls the model EnrichmentConfig names; a no-op once it is there
 ```
 
 Or skip the two containers and the `.env`: [Run with Docker Compose](#run-with-docker-compose)
@@ -50,7 +50,7 @@ brings up MongoDB, Ollama, the three workers and `scene-api` together.
 ## Run
 
 Settings (where and how fast) come from the environment; `.env` (copied from
-`.env.example`, never committed) holds local values and is loaded by `pdm run`. Hyperparameters (what is produced) are the defaults of
+`.env.example`, never committed) holds local values and is loaded by `uv run poe`. Hyperparameters (what is produced) are the defaults of
 each step's config dataclass (`IngestionConfig` in `src/scene_rag/extraction/ingestion/config.py`,
 `SegmentationConfig` in `src/scene_rag/extraction/segmentation/config.py`, `EnrichmentConfig` in
 `src/scene_rag/extraction/enrichment/config.py`) and change only
@@ -58,12 +58,12 @@ through a pull request, which changes the step's fingerprint.
 
 ```sh
 cp some-video.mp4 data/media/
-pdm run worker --step ingestion --once        # one pass; needs no poll interval
-pdm run worker --step segmentation --once     # cuts what ingestion registered
-pdm run worker --step enrichment --once       # describes and transcribes what segmentation cut
-pdm run worker --step ingestion               # poll every SCENE_RAG_EXTRACTION_POLL_INTERVAL_SECONDS
-pdm run scene-api                             # serve the scene records on SCENE_RAG_EXTRACTION_SCENE_API_HOST:PORT
-pdm run pull-models                           # pull the vision model into SCENE_RAG_EXTRACTION_OLLAMA_URL, then exit
+uv run poe worker --step ingestion --once     # one pass; needs no poll interval
+uv run poe worker --step segmentation --once  # cuts what ingestion registered
+uv run poe worker --step enrichment --once    # describes and transcribes what segmentation cut
+uv run poe worker --step ingestion            # poll every SCENE_RAG_EXTRACTION_POLL_INTERVAL_SECONDS
+uv run poe scene-api                          # serve the scene records on SCENE_RAG_EXTRACTION_SCENE_API_HOST:PORT
+uv run poe pull-models                        # pull the vision model into SCENE_RAG_EXTRACTION_OLLAMA_URL, then exit
 ```
 
 Every variable not marked optional is required by the step that reads it; a missing one ends the process with a message naming it. Sample values for a local run are
@@ -100,10 +100,10 @@ in `.env.example`.
 `ollama` plus a one-shot `ollama-pull` running the `pull-models` role, the `ingestion`,
 `segmentation` and `enrichment` workers polling in a loop, `scene-api` on `localhost:8080`, and the
 `retrieval` service's `chunking` worker reading it (see `../retrieval/README.md`). MongoDB is also
-published on `localhost:27017`, so `mongosh` and the `pdm run` flow above reach the same stores.
+published on `localhost:27017`, so `mongosh` and the `uv run poe` flow above reach the same stores.
 Both ports are published on localhost only; from another machine, use an SSH tunnel or a Compose
 override.
-`Dockerfile` builds two images from the same `pdm.lock` export and project wheel: `pipeline`
+`Dockerfile` builds two images from the same `uv.lock` export and project wheel: `pipeline`
 (the default target; every step's extra and ffmpeg on the path) runs the three workers and
 `ollama-pull`, and `scene-api` (the role's own extra only, no ffmpeg, OpenCV or speech model
 runtime) runs the API. Settings are explicit in the compose file, which does not read `.env`.
@@ -214,7 +214,7 @@ hyperparameters and no fingerprint, so a change to it deploys directly. It reads
 collections through its own views (`src/scene_rag/extraction/scene_api/*_store.py`, pinned by
 `contracts/internal/`) and publishes `contracts/published/`: the scene record and the other
 response shapes as JSON Schemas, and the OpenAPI document generated from the application
-(`pdm run openapi` regenerates it; a contract test fails when the committed copy drifts). The
+(`uv run poe openapi` regenerates it; a contract test fails when the committed copy drifts). The
 process needs the Derivative Store mounted at the same path segmentation filed it under, since
 scene sets reference `file://` URIs.
 
@@ -255,12 +255,12 @@ A walkthrough with `curl` is in `examples/scene_api_walkthrough.sh`.
 ## Develop
 
 ```sh
-pdm run lint          # ruff check + ruff format --check
-pdm run format        # ruff format
-pdm run typecheck     # mypy --strict
-pdm run test              # pytest with coverage (threshold 95%); MongoDB tests skip when none is reachable
-pdm run test-integration  # only the MongoDB and ffmpeg cases, without the coverage threshold
-SCENE_RAG_EXTRACTION_TEST_MODELS=1 pdm run test-integration  # also the cases needing Ollama and the tiny Whisper model
+uv run poe lint       # ruff check + ruff format --check
+uv run poe format     # ruff format
+uv run poe typecheck  # mypy --strict
+uv run poe test             # pytest with coverage (threshold 95%); MongoDB tests skip when none is reachable
+uv run poe test-integration  # only the MongoDB and ffmpeg cases, without the coverage threshold
+SCENE_RAG_EXTRACTION_TEST_MODELS=1 uv run poe test-integration  # also the cases needing Ollama and the tiny Whisper model
 ```
 
 Tests are named `given_<state>_when_<event>_then_<outcome>` and grouped in one class per

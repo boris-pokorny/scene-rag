@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Walk the scene-api with curl and jq. Needs the role running (`pdm run scene-api`) over stores
+# Walk the scene-api with curl and jq. Needs the role running (`uv run poe scene-api`) over stores
 # the steps have filled. Usage: examples/scene_api_walkthrough.sh [base-url]
 # Every curl fails the script on a non-2xx answer (-f), so an empty store stops at the first
 # lookup instead of feeding an error body to jq.

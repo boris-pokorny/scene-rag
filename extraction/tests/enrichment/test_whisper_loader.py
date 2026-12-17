@@ -57,7 +57,7 @@ class TestGivenLoader:
 
         monkeypatch.setitem(sys.modules, "faster_whisper", None)
 
-        with pytest.raises(RuntimeError, match="pdm install -G enrichment"):
+        with pytest.raises(RuntimeError, match="uv sync --extra enrichment"):
             whisper_loader.load_transcriber(TranscriptionConfig(), cache_dir=None, cpu_threads=0)
 
     def test_when_download_fails_then_runtime_error_names_model(
